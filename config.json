@@ -1,0 +1,15 @@
+{
+  "_aide": "Réglages de la Clip Factory. Modifie, enregistre, c'est pris en compte au prochain passage.",
+  "clips_par_video": 3,
+  "clips_max_par_video": 6,
+  "duree_clip": [16, 30],
+  "whisper_model": "small",
+  "langue": "auto",
+  "langue_titres": "auto",
+  "utiliser_claude": true,
+  "fps": "30",
+  "qualite_max": 2160,
+  "notifications": true,
+  "hashtags_fr": "#pourtoi #viral #fyp",
+  "hashtags_en": "#fyp #viral #shorts"
+}

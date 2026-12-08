@@ -1,0 +1,73 @@
+#!/bin/bash
+# clip — pilote de la Clip Factory.
+SELF="$0"; while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+CF="$HOME/Movies/ClipFactory"
+PY="$ROOT/.venv/bin/python"
+LOG="$CF/.logs/factory.log"
+LABEL="com.cashmachine.clipfactory"
+AWAKE="com.cashmachine.awake"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
+mkdir -p "$CF/.logs" "$CF/inbox/gameplay"
+
+run_now() { caffeinate -i "$PY" "$ROOT/clipfactory/factory.py" run 2>&1 | grep --line-buffered -v -i warning | tee -a "$LOG"; }
+
+case "${1:-help}" in
+  run)
+    run_now ;;
+  ouvrir|open)
+    open "$CF/a-poster" ;;
+  logs)
+    tail -n 60 "$LOG" ;;
+  status)
+    echo "À poster : $(ls "$CF/a-poster"/*.mp4 2>/dev/null | wc -l | tr -d ' ') clip(s)"
+    echo "En attente : $(find "$CF/inbox" -maxdepth 2 -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.mkv' -o -iname '*.webm' \) | wc -l | tr -d ' ') vidéo(s)"
+    launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1 && echo "Agent auto : actif" || echo "Agent auto : arrêté (clip start)"
+    tail -n 5 "$LOG" 2>/dev/null ;;
+  stop)
+    launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null; echo "Agent auto arrêté." ;;
+  start)
+    launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/$LABEL.plist" 2>/dev/null; echo "Agent auto lancé." ;;
+  awake)
+    P="$HOME/Library/LaunchAgents/$AWAKE.plist"
+    if [ "${2:-}" = "off" ]; then
+      launchctl bootout "gui/$(id -u)/$AWAKE" 2>/dev/null; rm -f "$P"; echo "Le Mac peut de nouveau se mettre en veille."
+    else
+      cat > "$P" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$AWAKE</string>
+  <key>ProgramArguments</key><array><string>/usr/bin/caffeinate</string><string>-s</string></array>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+</dict></plist>
+EOF
+      launchctl bootout "gui/$(id -u)/$AWAKE" 2>/dev/null; launchctl bootstrap "gui/$(id -u)" "$P"
+      echo "Mac éveillé tant qu'il est branché (écran ouvert). « clip awake off » pour annuler."
+    fi ;;
+  maj|update)
+    git -C "$ROOT" pull --ff-only && "$ROOT/install.sh" ;;
+  help|-h|--help)
+    cat <<EOF
+clip <lien> [1:02:30-1:09:00]   clippe une vidéo en ligne (option : seulement cette plage)
+clip <fichier> [--gameplay]     clippe un fichier (--gameplay = jeu entier sur fond flou)
+clip ouvrir                     ouvre le dossier des clips à poster
+clip status | logs              où ça en est
+clip stop | start               coupe / relance le mode automatique
+clip awake [off]                garde le Mac éveillé quand il est branché
+clip maj                        met à jour la factory
+EOF
+    ;;
+  http*://*)
+    echo "$1 ${2:-}" >> "$CF/inbox/liens.txt"
+    echo "Ajouté. Je lance…"; run_now ;;
+  *)
+    if [ -f "$1" ]; then
+      DEST="$CF/inbox"; [ "${2:-}" = "--gameplay" ] && DEST="$CF/inbox/gameplay"
+      cp -c "$1" "$DEST/" 2>/dev/null || cp "$1" "$DEST/"
+      touch -t "$(date -v-2M +%Y%m%d%H%M)" "$DEST/$(basename "$1")"
+      echo "Ajouté. Je lance…"; run_now
+    else
+      echo "Inconnu : $1  (clip help)"; exit 1
+    fi ;;
+esac
