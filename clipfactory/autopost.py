@@ -1,5 +1,6 @@
 """Publication auto des clips sur TikTok + YouTube Shorts via Buffer (API officielle, clé perso gratuite).
 
+    autopost.py connecter              # connexion guidée : ouvre Buffer, récupère la clé copiée, vérifie les chaînes
     autopost.py cle BUFFER_API_KEY     # enregistre la clé dans config.json, active la publication, liste les chaînes
     autopost.py chaines                # chaînes Buffer connectées (TikTok, YouTube…)
     autopost.py ajouter CLIP.mp4       # met un clip dans la file (légende = son .txt)
@@ -276,9 +277,84 @@ def publish():
     write_queue(keep)
 
 
+# ------------------------------------------------------------------ connexion guidée
+def clipboard():
+    try:
+        return subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        return ""
+
+
+def open_url(url):
+    try:
+        subprocess.run(["open", url] if sys.platform == "darwin" else ["xdg-open", url], check=False,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        print("Ouvre :", url)
+
+
+def connect(wait_s=900):
+    """Tu te connectes à Buffer comme d'habitude, tu copies la clé : le reste se fait tout seul."""
+    _, pub = load_cfg()
+    key = pub.get("buffer_api_key", "")
+    if key:
+        try:
+            organization(key)
+        except BufferError:
+            key = ""
+    if not key:
+        print("\n1) Buffer s'ouvre dans ton navigateur (connecte-toi si besoin).")
+        print("2) Clique « + New Key », donne-lui un nom (ex. Clip Factory), coche toutes les cases, valide.")
+        print("3) Clique « Copy ». C'est tout : je récupère la clé toute seule.\n")
+        before = clipboard()
+        open_url("https://publish.buffer.com/settings/api")
+        t0 = time.time()
+        while time.time() - t0 < wait_s:
+            cur = clipboard()
+            if cur and cur != before and " " not in cur and 20 <= len(cur) <= 400:
+                try:
+                    organization(cur)
+                    key = cur
+                    break
+                except BufferError:
+                    before = cur
+            time.sleep(1)
+        if not key:
+            print("Pas de clé reçue. Relance « clip connecter » quand tu veux.")
+            return 1
+        pub["buffer_api_key"], pub["active"] = key, True
+        save_pub(pub)
+        subprocess.run(["osascript", "-e", 'set the clipboard to ""'], check=False) if sys.platform == "darwin" else None
+        print("✅ Buffer connecté, publication auto activée.")
+    t0, opened = time.time(), False
+    while True:
+        try:
+            _, chans = channels(key)
+        except BufferError as e:
+            print("Erreur Buffer :", e)
+            return 1
+        ok = [c for c in chans if c["service"] in SERVICES and not c.get("isDisconnected") and not c.get("isLocked")]
+        if ok:
+            for c in ok:
+                print(f"✅ {c['service']:<8} {c['name']}")
+            print("\nC'est bon : chaque clip noté ≥ %s/10 part tout seul sur ces chaînes." % pub.get("note_min", 6))
+            return 0
+        if not opened:
+            print("\nAucune chaîne TikTok/YouTube dans Buffer : connecte-les dans la page qui s'ouvre")
+            print("(Channels → Connect a channel → TikTok, puis YouTube). J'attends…")
+            open_url("https://publish.buffer.com/channels")
+            opened = True
+        if time.time() - t0 > wait_s:
+            print("Toujours aucune chaîne. Relance « clip connecter » une fois connectées.")
+            return 1
+        time.sleep(5)
+
+
 # ------------------------------------------------------------------ CLI
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "aide"
+    if cmd == "connecter":
+        return connect()
     if cmd == "cle" and len(argv) > 2:
         _, pub = load_cfg()
         pub["buffer_api_key"] = argv[2].strip()

@@ -57,6 +57,13 @@ sed -e "s#__ROOT__#$ROOT#g" -e "s#__HOME__#$HOME#g" -e "s#__BREW__#$BREW#g" \
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>/dev/null || { sleep 2; launchctl bootstrap "gui/$(id -u)" "$PLIST" || echo "⚠️  Agent auto pas lancé : tape « clip start »."; }
 
+step "Publication auto TikTok + YouTube (Buffer)"
+if [ -t 0 ] && ! grep -q '"buffer_api_key": "[^"]' "$CF/config.json" 2>/dev/null; then
+  "$ROOT/.venv/bin/python" "$ROOT/clipfactory/autopost.py" connecter || echo "Plus tard : clip connecter"
+else
+  echo "OK (ou plus tard : clip connecter)"
+fi
+
 open "$CF" 2>/dev/null || true
 cat <<EOF
 

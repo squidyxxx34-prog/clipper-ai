@@ -70,9 +70,9 @@ Réglages dans `config.json` : `duree_split` (20–45 s), `scene_split` (`auto` 
 
 ## Publication auto TikTok + YouTube Shorts (Buffer)
 
-1. Sur buffer.com : connecte ton compte TikTok et ta chaîne YouTube (Channels → Connect ; plan gratuit = 3 chaînes).
-2. Settings → API → **New Key** (coche posts, assets:write et assets:read), copie la clé.
-3. `clip buffer TA_CLE` → la publication auto s'active et la liste des chaînes s'affiche (✅ = utilisée).
+Une seule fois : `clip connecter` (lancé tout seul par `clip maj` si Buffer n'est pas encore connecté).
+Buffer s'ouvre, tu te connectes comme d'habitude, « + New Key » → « Copy » : la clé est récupérée toute seule,
+puis il vérifie que TikTok et YouTube sont connectés dans Buffer (sinon il ouvre la page et attend).
 
 Ensuite chaque clip noté ≥ `note_min` (6/10 par Claude) part dans la file : la vidéo est envoyée directement à
 Buffer (pas besoin de Drive), puis programmée sur TikTok + YouTube Shorts aux créneaux de ton planning Buffer
