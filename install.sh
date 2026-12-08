@@ -49,6 +49,8 @@ fi
 step "Commande « clip »"
 chmod +x "$ROOT/bin/clip"
 ln -sf "$ROOT/bin/clip" "$BREW/bin/clip"
+# zsh prend le « ? » des liens YouTube pour un joker : clip marche sans guillemets
+grep -q "alias clip='noglob clip'" "$HOME/.zshrc" 2>/dev/null || echo "alias clip='noglob clip'" >> "$HOME/.zshrc"
 
 step "Agent automatique (surveille l'inbox en tâche de fond)"
 mkdir -p "$HOME/Library/LaunchAgents"
