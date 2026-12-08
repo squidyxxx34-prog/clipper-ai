@@ -35,6 +35,7 @@
     "note_min": 6,
     "legende_extra": "",
     "youtube_categorie": "24",
-    "youtube_visibilite": "public"
+    "youtube_visibilite": "public",
+    "supprimer_apres_publication": true
   }
 }

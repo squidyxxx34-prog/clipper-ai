@@ -8,7 +8,8 @@
     autopost.py file                   # ce qui attend
 
 File locale (a-poster/.publication.json) : si la file Buffer est pleine (plan gratuit = 10 posts programmés),
-les clips attendent et partent tout seuls dès qu'une place se libère. Le fichier vidéo est envoyé directement
+les clips attendent et partent tout seuls dès qu'une place se libère. Une fois le clip réellement publié partout
+(statut « sent » chez Buffer), le .mp4 et son .txt partent à la Corbeille (réglage supprimer_apres_publication). Le fichier vidéo est envoyé directement
 à Buffer (uploads.buffer.com, protocole tus) : pas besoin de Drive ni de lien public.
 """
 import base64
@@ -28,7 +29,8 @@ UPLOADS = os.environ.get("BUFFER_UPLOADS", "https://uploads.buffer.com/uploads")
 QUEUE = HOME / "a-poster" / ".publication.json"
 SERVICES = {"tiktok", "youtube"}
 DEFAULT = {"active": False, "buffer_api_key": "", "chaines": "auto", "mode": "file", "note_min": 6,
-           "legende_extra": "", "youtube_categorie": "24", "youtube_visibilite": "public"}
+           "legende_extra": "", "youtube_categorie": "24", "youtube_visibilite": "public",
+           "supprimer_apres_publication": True}
 MODES = {"file": "addToQueue", "direct": "shareNow", "suivant": "shareNext"}
 
 
@@ -238,6 +240,9 @@ def publish():
     byid = {c["id"]: c for c in usable}
     keep, full = [], False
     for job in q:
+        if job.get("scheduled"):
+            keep.append(job)
+            continue
         if full or not Path(job["mp4"]).exists():
             if Path(job["mp4"]).exists():
                 keep.append(job)
@@ -267,14 +272,79 @@ def publish():
                     continue
         if job["todo"]:
             keep.append(job)
-        else:
+        elif not job.get("scheduled"):
             names = ", ".join(byid[c]["service"] for c in job["done"] if c in byid) or "Buffer"
             notify("Clip Factory", f"Programmé sur {names} : {Path(job['mp4']).stem[:40]}")
             txt = Path(job["mp4"]).with_suffix(".txt")
             if txt.exists():
                 txt.write_text(txt.read_text().rstrip() + f"\nPublication Buffer : {names} "
                                f"({time.strftime('%d/%m %H:%M')})\n")
+            job["scheduled"] = time.time()
+            if pub.get("supprimer_apres_publication", True) and pub.get("mode") != "brouillon":
+                keep.append(job)                      # on attend la vraie publication pour faire le ménage
+        else:
+            keep.append(job)
+    keep = cleanup_published(key, org, keep)
     write_queue(keep)
+
+
+def trash(p):
+    p = Path(p)
+    if not p.exists():
+        return
+    bin_ = Path.home() / ".Trash"
+    if sys.platform == "darwin" and bin_.is_dir():
+        dest = bin_ / p.name
+        if dest.exists():
+            dest = bin_ / f"{p.stem} {time.strftime('%H%M%S')}{p.suffix}"
+        p.rename(dest)
+    else:
+        p.unlink()
+
+
+POSTS = """query($input: PostsInput!) { posts(input: $input) { edges { node { id status } } } }"""
+
+
+def cleanup_published(key, org, jobs):
+    """Clips programmés : dès que Buffer les a publiés partout, .mp4 + .txt -> Corbeille (1 requête / 10 min)."""
+    sched = [j for j in jobs if j.get("scheduled") and not j.get("todo")]
+    if not sched:
+        return jobs
+    stamp = QUEUE.with_name(".publication_check")
+    try:
+        if time.time() - float(stamp.read_text()) < 600:
+            return jobs
+    except Exception:
+        pass
+    stamp.write_text(str(time.time()))
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(min(j["added"] for j in sched) - 86400))
+    try:
+        d = gql(key, POSTS, {"input": {"organizationId": org,
+                                       "filter": {"status": ["sent", "error"], "startDate": since}}})
+        status = {e["node"]["id"]: e["node"]["status"] for e in d["posts"]["edges"]}
+    except BufferError as e:
+        log(f"suivi des publications impossible : {e}")
+        return jobs
+    out = []
+    for j in jobs:
+        if j not in sched:
+            out.append(j)
+            continue
+        st = [status.get(pid) for pid in j["done"].values()]
+        name = Path(j["mp4"]).name
+        if st and all(s == "sent" for s in st):
+            trash(j["mp4"])
+            trash(Path(j["mp4"]).with_suffix(".txt"))
+            log(f"{name} publié partout -> Corbeille")
+            notify("Clip Factory", f"Publié : {Path(j['mp4']).stem[:40]} (fichier mis à la Corbeille)")
+        elif "error" in st:
+            log(f"{name} : erreur de publication chez Buffer, fichier gardé dans a-poster")
+            notify("Clip Factory", f"Erreur de publication : {name[:40]} (gardé dans a-poster)")
+        elif time.time() - j["scheduled"] > 21 * 86400:
+            log(f"{name} : pas publié après 3 semaines (supprimé dans Buffer ?), suivi arrêté")
+        else:
+            out.append(j)
+    return out
 
 
 # ------------------------------------------------------------------ connexion guidée
@@ -389,7 +459,10 @@ def main(argv):
         return 0
     if cmd == "file":
         for j in read_queue():
-            print(f"{Path(j['mp4']).name} : reste {len(j['todo']) if j['todo'] is not None else 'toutes'} chaîne(s)")
+            if j.get("scheduled"):
+                print(f"{Path(j['mp4']).name} : programmé, attend la publication (puis Corbeille)")
+            else:
+                print(f"{Path(j['mp4']).name} : reste {len(j['todo']) if j['todo'] is not None else 'toutes'} chaîne(s)")
         return 0
     if cmd in ("on", "off"):
         _, pub = load_cfg()

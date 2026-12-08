@@ -78,7 +78,8 @@ Ensuite chaque clip noté ≥ `note_min` (6/10 par Claude) part dans la file : l
 Buffer (pas besoin de Drive), puis programmée sur TikTok + YouTube Shorts aux créneaux de ton planning Buffer
 (titre YouTube = le titre du clip, légende = celle écrite par Claude). Plan gratuit = 10 posts programmés : si la
 file Buffer est pleine, les clips attendent dans `a-poster/.publication.json` et partent tout seuls quand une
-place se libère. Notif à chaque programmation.
+place se libère. Notif à chaque programmation. Une fois le clip réellement publié partout, son .mp4 et son
+.txt partent à la Corbeille (`supprimer_apres_publication`, `false` pour les garder ; gardés aussi en cas d'erreur).
 
 Réglages (`config.json` → `publication`) : `mode` (`file` = créneaux Buffer, `direct` = tout de suite, `brouillon`
 = brouillons à valider dans l'appli Buffer), `note_min`, `legende_extra` (ex. `@fomo` exigé par une campagne),
