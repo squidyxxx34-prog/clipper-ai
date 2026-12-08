@@ -1,0 +1,115 @@
+{
+ "src": "fomo_source_B.mp4",
+ "transcript": "examples/tx_spacex.json",
+ "out": "out/spacex_memecoin_sable.mp4",
+ "assets": "assets",
+ "work": "out/tmp_spacex",
+ "segments": [
+  [
+   841.3,
+   846.3
+  ],
+  [
+   846.28,
+   848.55
+  ],
+  [
+   849.7,
+   851.62
+  ],
+  [
+   855.25,
+   862.75
+  ],
+  [
+   864.15,
+   871.8
+  ]
+ ],
+ "split": 0.5,
+ "top": {
+  "zoom": 1.27,
+  "cx": 0.5,
+  "cy": 0.39,
+  "safe": [
+   0,
+   0,
+   0.975,
+   0.8
+  ]
+ },
+ "scene": "sable",
+ "seed": 3,
+ "scene_db": -11,
+ "header": "IS SPACEX JUST\\NA MEMECOIN?",
+ "emphasis": [
+  "trillions",
+  "money",
+  "elon",
+  "space",
+  "meme",
+  "convince"
+ ],
+ "punch": [
+  {
+   "t": 843.3,
+   "amp": 0.08
+  },
+  {
+   "t": 847.98,
+   "amp": 0.06
+  },
+  {
+   "t": 860.92,
+   "amp": 0.12,
+   "shake": 0.012
+  },
+  {
+   "t": 865.8,
+   "amp": 0.06
+  }
+ ],
+ "flash": [
+  {
+   "t": 860.92
+  }
+ ],
+ "emoji": [
+  {
+   "t": 843.3,
+   "code": "1f4b8"
+  },
+  {
+   "t": 860.92,
+   "code": "1f92f"
+  }
+ ],
+ "sfx": [
+  {
+   "o": 0.0,
+   "file": "whoosh",
+   "vol": 0.35
+  },
+  {
+   "t": 843.3,
+   "file": "cash",
+   "vol": 0.45
+  },
+  {
+   "t": 859.9,
+   "file": "synth_riser",
+   "vol": 0.4
+  },
+  {
+   "t": 860.92,
+   "file": "vineboom",
+   "vol": 0.55
+  },
+  {
+   "t": 871.4,
+   "file": "synth_ding",
+   "vol": 0.2
+  }
+ ],
+ "_aide": "Clip FOMO TOKEN2049 (source B, Drive 1nFBKUSczqlAJqlXT0qWAv-FRsjPWwvG5) : la source a des sous-titres coréens incrustés en bas -> top.safe exclut les 20 % du bas. Scènes : sable | squishy | balle."
+}

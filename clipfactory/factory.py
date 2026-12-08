@@ -2,7 +2,10 @@
 """Clip Factory — dépose des vidéos (ou des liens) dans l'inbox, récupère des shorts viraux prêts à poster.
 
     factory.py run                      # traite tout ce qui attend dans l'inbox (lancé par launchd)
-    factory.py file VIDEO [--gameplay]  # traite une vidéo tout de suite
+    factory.py file VIDEO [--gameplay | --split [--scene sable|squishy|balle]]  # traite une vidéo tout de suite
+
+Modes : inbox/ = plein écran qui suit les visages | inbox/gameplay = jeu sur fond flou |
+inbox/split = split-screen « histoire en haut + contenu satisfaisant généré en code en bas » (split_edit.py).
 
 Pipeline : liens -> yt-dlp | audio -> transcription (faster-whisper, mots horodatés) | énergie audio + mots
 "hype" -> moments candidats | Claude Code (abo Pro, `claude -p`) choisit les meilleurs + écrit le titre |
@@ -46,6 +49,10 @@ DEFAULT_CFG = {
     "notifications": True,
     "hashtags_fr": "#pourtoi #viral #fyp",
     "hashtags_en": "#fyp #viral #shorts",
+    "duree_split": [20, 45],
+    "scene_split": "auto",
+    "fps_split": 60,
+    "split_bas_masque": 0.0,
     "titres_secours_fr": ["ATTENDS LA FIN…\\NPERSONNE L'A VU VENIR", "IL A VRAIMENT FAIT ÇA…\\NREGARDE BIEN",
                           "ÇA DEVAIT PAS FINIR\\NCOMME ÇA…"],
     "titres_secours_en": ["WAIT FOR IT…\\NNOBODY SAW THIS COMING", "HE ACTUALLY DID IT…\\NWATCH CLOSELY",
@@ -122,7 +129,7 @@ def stable(p, quiet=30):
 
 # ------------------------------------------------------------------ liens
 def fetch_links(cfg):
-    for lst in list(INBOX.glob("*.txt")) + list((INBOX / "gameplay").glob("*.txt")):
+    for lst in list(INBOX.glob("*.txt")) + list((INBOX / "gameplay").glob("*.txt")) + list((INBOX / "split").glob("*.txt")):
         lines, changed = lst.read_text().splitlines(), False
         for i, line in enumerate(lines):
             line = line.strip()
@@ -270,7 +277,7 @@ def claude_bin():
     return None
 
 
-def brain(cands, n, lang, cfg, name, work):
+def brain(cands, n, lang, cfg, name, work, mode=None):
     hl = cfg.get("langue_titres", "auto")
     hl = lang if hl == "auto" else hl
     picks = None
@@ -282,7 +289,12 @@ def brain(cands, n, lang, cfg, name, work):
             f"Source file: {name}. Candidate moments below (JSON): id, window start/end (s), peak (s), "
             "loudness boost (dB) and the transcript of the window.\n"
             f"Pick the {n} best candidates. Judge like a tired scroller who has already seen 20 videos: "
-            "strongest payoff wins (reveal, twist, genuine reaction, punchline, fail, clutch, shocking number). "
+            + ("FORMAT: split-screen, the clip plays on top of satisfying footage, so the viewer stays for the STORY. "
+               "Prefer anecdotes, hot takes and explanations with a clear setup and payoff (a surprising fact, a "
+               "story with an ending, a contrarian opinion) that make sense without context. The header is a "
+               "curiosity question or promise the clip answers (e.g. 'IS SPACEX JUST\\NA MEMECOIN?'). "
+               if mode == "split" else "")
+            + "strongest payoff wins (reveal, twist, genuine reaction, punchline, fail, clutch, shocking number). "
             "Skip anything that needs context to be understood or would score under 5/10.\n"
             "Return ONLY a JSON array, no prose, no code fence. Each item:\n"
             '{"id": int, "score": 1-10, "header": "LINE ONE\\\\NLINE TWO", "emphasis": ["word", ...], '
@@ -448,8 +460,80 @@ def build_spec(src, info, cand, pick, mode, faces, db, words, lang, cfg, work, o
     return spec
 
 
+# ------------------------------------------------------------------ split-screen
+SPLIT_SCENES = ["sable", "squishy", "balle"]
+
+
+def tighten(words, a, b, gap=0.55, pad=0.12):
+    """Morceaux gardés : on coupe les silences > gap entre deux mots (jump cuts)."""
+    ws = [w for w in words if a - 0.05 <= w["s"] and w["e"] <= b + 0.3]
+    if not ws:
+        return [[round(a, 2), round(b, 2)]]
+    segs, s0, prev = [], max(ws[0]["s"] - 0.06, a - 0.05), ws[0]
+    for w in ws[1:]:
+        if w["s"] - prev["e"] > gap:
+            segs.append([s0, prev["e"] + pad])
+            s0 = w["s"] - pad * 0.6
+        prev = w
+    segs.append([s0, min(prev["e"] + 0.3, b + 0.3)])
+    return [[round(x, 2), round(y, 2)] for x, y in segs if y - x > 0.25]
+
+
+def build_split_spec(src, info, cand, pick, db, words, cfg, work, out_mp4, k, scene=None):
+    a, b, p = cand["start"], cand["end"], cand["peak"]
+    if isinstance(pick.get("start"), (int, float)) and a - 8 <= pick["start"] < p - 4:
+        a = float(pick["start"])
+    if isinstance(pick.get("end"), (int, float)) and p + 0.8 <= pick["end"] <= b + 8:
+        b = min(float(pick["end"]), info["dur"])
+    p = min(max(p, a + 2.0), b - 1.0)
+    segs = tighten(words, a, b)
+    # cadrage : suit le plus grand visage (YuNet), zone basse masquable (sous-titres incrustés)
+    top = {"zoom": 1.0, "cx": 0.5, "cy": 0.45, "safe": [0, 0, 1, 1 - float(cfg.get("split_bas_masque", 0))]}
+    yunet = ASSETS / "models" / "yunet.onnx"
+    if info["w"] > info["h"] and yunet.exists():
+        fj = work / f"faces_{cand['id']}.json"
+        subprocess.run([PY, str(ENGINE / "analyze.py"), str(src), f"{segs[0][0]:.2f}", f"{segs[-1][1]:.2f}", str(fj),
+                        str(yunet)], check=True, capture_output=True)
+        smp = json.loads(fj.read_text())["samples"]
+        track = sorted((s["t"], max(s["faces"], key=lambda f: f["w"])) for s in smp if s["faces"])
+        if track:
+            keys, t = [], segs[0][0]
+            while t <= segs[-1][1] + 0.01:
+                near = [f for ts, f in track if abs(ts - t) <= 0.5]
+                if near:
+                    keys.append([round(t, 2), round(float(np.median([f["cx"] for f in near])), 3)])
+                t += 0.5
+            if keys:
+                top["cx"] = keys
+            fw = float(np.median([f["w"] for _, f in track]))
+            fcy = float(np.median([f["cy"] for _, f in track]))
+            top["zoom"] = 1.18 if fw < 0.09 else 1.0
+            top["cy"] = round(min(max(fcy + 0.08, 0.35), 0.6), 3)
+    sec = secondary_peaks(db, a, b, p)
+    money = word_near(words, p, MONEY)
+    punch = [{"t": p, "amp": 0.12, "shake": 0.012}] + [{"t": t, "amp": 0.06} for t, _ in sec[:3] if abs(t - p) > 1.5]
+    sfx = [{"o": 0.0, "file": "whoosh", "vol": 0.35},
+           {"t": max(p - 1.0, a), "file": "synth_riser", "vol": 0.4},
+           {"t": p, "file": "cash" if money else "vineboom", "vol": 0.5},
+           {"t": max(segs[-1][1] - 0.4, p + 0.5), "file": "synth_ding", "vol": 0.2}]
+    code = pick.get("emoji") if pick.get("emoji") in EMOJI_MEANING else "1f92f"
+    header = str(pick.get("header") or "WAIT FOR IT…").replace("\n", "\\N").replace("{", "(").replace("}", ")")
+    header = re.sub(r"\\(?!N)", "", header).upper()
+    if scene is None:
+        sc = cfg.get("scene_split", "auto")
+        scene = sc if sc in SPLIT_SCENES else SPLIT_SCENES[(k - 1 + sum(map(ord, src.name))) % 3]
+    return {
+        "src": str(src), "transcript": str(work / "transcript.json"), "out": str(out_mp4), "assets": str(ASSETS),
+        "work": str(work / f"split_{cand['id']}"), "segments": segs, "split": 0.5, "top": top,
+        "scene": scene, "seed": int(random.random() * 1e6), "scene_db": -11,
+        "header": header, "emphasis": [str(x) for x in pick.get("emphasis", [])][:6],
+        "punch": punch, "flash": [{"t": p}], "emoji": [{"t": p, "code": code}], "sfx": sfx,
+        "fps": int(cfg.get("fps_split", 60)),
+    }
+
+
 # ------------------------------------------------------------------ job
-def process(src, cfg, forced=None):
+def process(src, cfg, forced=None, scene=None):
     src = Path(src).resolve()
     t0 = time.time()
     job = f"{datetime.now():%Y%m%d-%H%M%S}_{slug(src.stem, 30)}"
@@ -464,14 +548,30 @@ def process(src, cfg, forced=None):
                                                      ensure_ascii=False))
     log(f"transcription : {len(segs)} phrases, langue {lang}")
     db = envelope_db(samples)
-    cands = candidates(db, segs, info["dur"], cfg)
+    ccfg = dict(cfg, duree_clip=cfg.get("duree_split", [20, 45])) if forced == "split" else cfg
+    cands = candidates(db, segs, info["dur"], ccfg)
     want = min(int(cfg["clips_par_video"]) + int(info["dur"] // 1200), int(cfg["clips_max_par_video"]), len(cands))
-    picks = brain(cands, want, lang, cfg, src.name, work)
+    picks = brain(cands, want, lang, cfg, src.name, work, mode=forced)
     words = all_words(segs)
     made = []
     for k, pick in enumerate(picks, start=1):
         cand = next(c for c in cands if c["id"] == pick["id"])
         try:
+            if forced == "split":
+                out_mp4 = OUT / f"{datetime.now():%Y%m%d-%H%M}_{slug(src.stem, 24)}_split{k}.mp4"
+                spec = build_split_spec(src, info, cand, pick, db, words, cfg, work, out_mp4, k, scene)
+                sp = work / f"split_{cand['id']}.json"
+                sp.write_text(json.dumps(spec, ensure_ascii=False, indent=1))
+                log(f"rendu split {k}/{len(picks)} ({spec['scene']}, {cand['start']:.0f}-{cand['end']:.0f}s)")
+                r = subprocess.run([PY, str(ENGINE / "split_edit.py"), "render", str(sp)], capture_output=True,
+                                   text=True)
+                if r.returncode != 0:
+                    raise RuntimeError(r.stderr[-1500:])
+                score = f" — note Claude {pick['score']}/10" if pick.get("score") else ""
+                out_mp4.with_suffix(".txt").write_text(
+                    f"{pick.get('caption', '')}\n\nSource : {src.name} @ {cand['start']:.0f}s{score}\n")
+                made.append(out_mp4)
+                continue
             mode, faces = detect_mode(src, cand["start"], cand["end"], info, forced, work)
             out_mp4 = OUT / f"{datetime.now():%Y%m%d-%H%M}_{slug(src.stem, 28)}_{k}.mp4"
             spec = build_spec(src, info, cand, pick, mode, faces, db, words, lang, cfg, work, out_mp4)
@@ -497,7 +597,7 @@ def process(src, cfg, forced=None):
 
 
 def run():
-    for d in (INBOX / "gameplay", OUT, DONE / "erreurs", WORK, LOGS):
+    for d in (INBOX / "gameplay", INBOX / "split", OUT, DONE / "erreurs", WORK, LOGS):
         d.mkdir(parents=True, exist_ok=True)
     lock = open(WORK / ".lock", "w")
     try:
@@ -508,7 +608,8 @@ def run():
     cfg = load_cfg()
     fetch_links(cfg)
     queue = [(f, None) for f in sorted(INBOX.iterdir()) if f.suffix.lower() in VIDEO_EXT] + \
-            [(f, "gameplay") for f in sorted((INBOX / "gameplay").iterdir()) if f.suffix.lower() in VIDEO_EXT]
+            [(f, "gameplay") for f in sorted((INBOX / "gameplay").iterdir()) if f.suffix.lower() in VIDEO_EXT] + \
+            [(f, "split") for f in sorted((INBOX / "split").iterdir()) if f.suffix.lower() in VIDEO_EXT]
     for f, forced in queue:
         if not stable(f):
             log(f"{f.name} encore en cours d'écriture, je repasse plus tard")
@@ -526,6 +627,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "file":
         for d in (OUT, WORK):
             d.mkdir(parents=True, exist_ok=True)
-        process(sys.argv[2], load_cfg(), "gameplay" if "--gameplay" in sys.argv else None)
+        forced = "gameplay" if "--gameplay" in sys.argv else ("split" if "--split" in sys.argv else None)
+        scene = sys.argv[sys.argv.index("--scene") + 1] if "--scene" in sys.argv else None
+        process(sys.argv[2], load_cfg(), forced, scene)
     else:
         run()

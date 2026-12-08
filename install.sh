@@ -36,7 +36,7 @@ step "Modèle de transcription (≈ 500 Mo, une seule fois)"
 "$ROOT/.venv/bin/python" -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8')"
 
 step "Dossiers ~/Movies/ClipFactory"
-mkdir -p "$CF/inbox/gameplay" "$CF/a-poster" "$CF/traites/erreurs" "$CF/.work" "$CF/.logs"
+mkdir -p "$CF/inbox/gameplay" "$CF/inbox/split" "$CF/a-poster" "$CF/traites/erreurs" "$CF/.work" "$CF/.logs"
 [ -f "$CF/config.json" ] || cp "$ROOT/config.json" "$CF/config.json"
 [ -f "$CF/inbox/liens.txt" ] || printf "# Un lien YouTube/TikTok/Twitch par ligne. Option : une plage, ex.\n# https://youtube.com/watch?v=XXXX 1:02:30-1:09:00\n" > "$CF/inbox/liens.txt"
 
@@ -63,6 +63,7 @@ cat <<EOF
 
   • Glisse une vidéo dans  ~/Movies/ClipFactory/inbox            (vidéo avec visages / talk)
                      ou    ~/Movies/ClipFactory/inbox/gameplay   (sessions de jeu, ex. Rob Run)
+                     ou    ~/Movies/ClipFactory/inbox/split      (histoire en haut + satisfaisant en bas)
   • Ou colle des liens dans ~/Movies/ClipFactory/inbox/liens.txt
   • Ou tape :  clip https://youtube.com/watch?v=...
   → les clips arrivent dans ~/Movies/ClipFactory/a-poster (+ légende .txt) avec une notif.
