@@ -138,8 +138,8 @@ def snd_crunch(rng, dur, density=500):
     k = int(density * dur)
     pos = rng.integers(0, n, k)
     imp[pos] = rng.uniform(0.2, 1.0, k) * rng.choice([-1, 1], k)
-    grains = _bp(imp, 1800, 7500)
-    hiss = _bp(rng.normal(0, 0.05, n), 900, 4200)
+    grains = _bp(imp, 1400, 6000)
+    hiss = _bp(rng.normal(0, 0.05, n), 600, 3200)
     t = np.arange(n) / SR
     env = np.clip(t / 0.05, 0, 1) * (0.75 + 0.25 * np.sin(np.pi * t / dur)) * _env(n, 0, 0.05)
     x = (grains * 1.2 + hiss) * env
@@ -374,9 +374,9 @@ class Sable(Scene):
                 self.pile_surf.getCanvas().clear(skia.ColorTRANSPARENT)
                 self.pile[:] = 0
         elif self.phase == "idle":
-            self.th = float(self.rng.uniform(20, 30))
+            self.th = float(self.rng.uniform(30, 40))
             self.xc = self.xr - self.th
-            if self.xc < 30:
+            if self.xc < 40:
                 self.finish_block()
             else:
                 self.phase, self.cut_t = "cut", 0.0
@@ -452,30 +452,51 @@ class Sable(Scene):
                 keep.append(f)
         self.falling = keep
 
+    def chunk_poly(self, hw, hh, brk_top, brk_bot):
+        """Contour friable d'un morceau (bords longs presque nets, cassures en dents irrégulières)."""
+        r = self.rng
+        pts = []
+
+        def walk(n, amp):
+            v = np.cumsum(r.normal(0, amp * 0.45, n))
+            v -= np.linspace(v[0], v[-1], n)
+            return np.abs(v) + np.abs(r.normal(0, amp * 0.25, n))
+
+        n = max(int(2 * hh / 7), 4)
+        for x0, y0, x1, y1, amp, inward in ((-hw, -hh, -hw, hh, 0.9, (1, 0)), (-hw, hh, hw, hh, 7 if brk_bot else 1.6, (0, -1)),
+                                            (hw, hh, hw, -hh, 0.9, (-1, 0)), (hw, -hh, -hw, -hh, 7 if brk_top else 1.6, (0, 1))):
+            m = n if x0 == x1 else max(int(2 * hw / 5), 4)
+            d = walk(m, amp)
+            for k in range(m):
+                u = k / m
+                pts.append((x0 + (x1 - x0) * u + inward[0] * d[k], y0 + (y1 - y0) * u + inward[1] * d[k]))
+        return pts
+
     def crumble(self, f):
-        """La tranche percute la pile et se casse en morceaux texturés + quelques grains."""
+        """La tranche se pose et se casse en 2 à 4 gros morceaux friables qui s'écartent un peu."""
         wdt = f["xb"] - f["xa"]
         c, s = math.cos(f["th"]), math.sin(f["th"])
-        y = 0.0
-        while y < self.bh - 1:
-            L = min(float(self.rng.uniform(70, 150)), self.bh - y)
-            if self.bh - y - L < 40:
-                L = self.bh - y
+        k = int(self.rng.integers(4, 7))
+        cuts = (np.arange(1, k) / k + self.rng.uniform(-0.35, 0.35, k - 1) / k) * self.bh
+        edges = np.concatenate([[0], cuts, [self.bh]])
+        for i in range(k):
+            y, L = edges[i], edges[i + 1] - edges[i]
             lx, ly = -wdt / 2, -(y + L / 2)
             x = f["px"] + lx * c - ly * s
             yy = f["py"] + lx * s + ly * c
             rx, ry = x - f["px"], yy - f["py"]
+            spread = (i - (k - 1) / 2) * 45
             self.pieces.append({"ya": self.bh - y - L, "yb": self.bh - y, "xa": f["xa"], "xb": f["xb"],
                                 "x": x, "y": yy, "a": f["th"],
-                                "vx": -f["w"] * ry * 0.3 + self.rng.normal(0, 70),
-                                "vy": f["w"] * rx * 0.3 + self.rng.normal(-60, 60),
-                                "w": f["w"] * 0.5 + self.rng.normal(0, 3)})
-            y += L
-        for _ in range(int(wdt * self.bh / 220)):
+                                "vx": -f["w"] * ry * 0.22 + spread * s + self.rng.normal(0, 20),
+                                "vy": f["w"] * rx * 0.22 - spread * c + self.rng.normal(-30, 25),
+                                "w": f["w"] * 0.35 + self.rng.normal(0, 1.2),
+                                "poly": self.chunk_poly(wdt / 2, L / 2, i < k - 1, i > 0)})
+        for _ in range(int(wdt * self.bh / 260)):
             u, v = self.rng.uniform(0, 1), self.rng.uniform(0, 1)
             lx, ly = -wdt * u, -self.bh * v
             self.parts.append([f["px"] + lx * c - ly * s, f["py"] + lx * s + ly * c,
-                               self.rng.normal(40, 90), self.rng.normal(-160, 90), self.rng.uniform(1.4, 2.8),
+                               self.rng.normal(30, 80), self.rng.normal(-200, 90), self.rng.uniform(1.3, 2.6),
                                self.layer_at(f["xa"] + wdt * (1 - u), self.bh * (1 - v)), 0])
         self.ev("crumble", n=0.8)
 
@@ -518,17 +539,11 @@ class Sable(Scene):
                 if nx - ex < bx1 + 2 or nx > self.w + 60:
                     break
                 x = nx
+            hl_, hr_ = float(self.pile[lo]), float(self.pile[min(hi, npile - 1)])
+            a = a - 0.8 * math.atan2(hr_ - hl_, max(hi - lo, 1)) + self.rng.normal(0, 0.06)
             y = self.floor - base - ey
-            pc = self.pile_surf.getCanvas()
-            pc.save()
-            pc.translate(float(x), float(y))
-            pc.rotate(math.degrees(a))
-            pc.drawRect(skia.Rect(-hw + 1.5, -hh + 2.5, hw + 1.5, hh + 2.5),
-                        skia.Paint(Color=C((40, 25, 30), 60), AntiAlias=True, MaskFilter=blur(2)))
-            s = self.s
-            pc.drawImageRect(self.tex, skia.Rect(p["xa"] * s, p["ya"] * s, p["xb"] * s, p["yb"] * s),
-                             skia.Rect(-hw, -hh, hw, hh), skia.SamplingOptions(skia.FilterMode.kLinear))
-            pc.restore()
+            p["x"], p["y"], p["a"] = x, y, a
+            self.draw_piece(self.pile_surf.getCanvas(), p, shadow=True)
             self.pile[lo:hi] = np.maximum(self.pile[lo:hi], base + 2 * ey * 0.55)
         self.pieces = keep
 
@@ -547,6 +562,8 @@ class Sable(Scene):
             if x < -20 or x > self.w + 20:
                 continue
             if y + rr >= self.surface_y(x):
+                if p[6] == 1 or self.rng.random() < 0.55:
+                    continue
                 xi = int(np.clip(x, 0, len(self.pile) - 4))
                 if xi <= bx1 and self.phase != "drop":
                     xi = int(bx1 + rr + 1)
@@ -569,10 +586,20 @@ class Sable(Scene):
             [(0, 0), (0, fl)], [C(wt), C(wb)])))
         c.drawRect(skia.Rect(0, fl - 80, w, h), skia.Paint(Shader=skia.GradientShader.MakeLinear(
             [(0, fl - 80), (0, h)], [C(tt), C(tb)])))
+        c.drawRect(skia.Rect(0, 0, w, fl - 80), skia.Paint(Shader=skia.GradientShader.MakeRadial(
+            (self.bx + 330, self.top - 40), 620, [C((255, 255, 255), 130), C((255, 255, 255), 0)])))
+        gp = skia.Paint(Shader=self.grain.makeShader(skia.TileMode.kRepeat, skia.TileMode.kRepeat, skia.SamplingOptions()))
+        gp.setBlendMode(skia.BlendMode.kOverlay)
+        gp.setAlphaf(0.18)
+        c.drawRect(skia.Rect(0, fl - 80, w, h), gp)
         c.drawRect(skia.Rect(0, fl - 82, w, fl - 78), skia.Paint(Color=C(light(tt, 0.45), 170)))
         oy = self.drop_y if self.phase == "drop" else 0.0
-        c.drawOval(skia.Rect(self.bx - 16, fl - 18, self.bx + self.xr + 80, fl + 12),
-                   skia.Paint(Color=C((40, 25, 30), 70), AntiAlias=True, MaskFilter=blur(14)))
+        if self.phase != "drop" or self.drop_y >= 0:
+            X1 = self.bx + self.xr
+            c.drawPath(poly([(self.bx, fl), (X1, fl), (X1 + 150, fl - 34), (self.bx + 150, fl - 34)]),
+                       skia.Paint(Color=C((60, 35, 40), 55), AntiAlias=True, MaskFilter=blur(16)))
+        c.drawOval(skia.Rect(self.bx - 16, fl - 14, self.bx + self.xr + 60, fl + 10),
+                   skia.Paint(Color=C((40, 25, 30), 80), AntiAlias=True, MaskFilter=blur(10)))
         c.save()
         c.translate(0, oy)
         if self.phase == "drop" and self.drop_y >= 0:
@@ -584,6 +611,15 @@ class Sable(Scene):
         cutting = self.phase == "cut" and self.cut_t >= 0.14 and not self.slice_sent
         self.draw_block(c, 0, self.xc if cutting else self.xr, right_face=not cutting)
         c.restore()
+        if self.pile.any() and (self.phase != "drop" or self.pile_fade < 1):
+            hm = np.convolve(self.pile, np.ones(9) / 9, mode="same")
+            hm = np.maximum(hm * 0.78 - 10, 0)
+            xs = np.arange(0, len(hm), 4)
+            pts = [(float(xs[0]), self.floor)] + [(float(x), float(self.floor - hm[x])) for x in xs] + \
+                  [(float(xs[-1]), self.floor)]
+            mean = np.mean(self.pal, 0)
+            a = 255 if self.phase != "drop" else int(255 * (1 - self.pile_fade))
+            c.drawPath(poly(pts), skia.Paint(Color=C(light(mean, -0.24), a), AntiAlias=True, MaskFilter=blur(6)))
         if self.pile.any() or self.pile_fade < 1:
             self.blit(c, self.pile_surf, int(255 * (1 - self.pile_fade)) if self.phase == "drop" else 255)
         if self.phase != "drop":
@@ -592,19 +628,35 @@ class Sable(Scene):
             self.draw_block(c, self.xc, self.xr, right_face=True)
         for f in self.falling:
             self.draw_slice(c, f)
-        s = self.s
         for p in self.pieces:
-            hw, hh = (p["xb"] - p["xa"]) / 2, (p["yb"] - p["ya"]) / 2
-            c.save()
-            c.translate(float(p["x"]), float(p["y"]))
-            c.rotate(math.degrees(p["a"]))
-            c.drawImageRect(self.tex, skia.Rect(p["xa"] * s, p["ya"] * s, p["xb"] * s, p["yb"] * s),
-                            skia.Rect(-hw, -hh, hw, hh), skia.SamplingOptions(skia.FilterMode.kLinear))
-            c.restore()
+            self.draw_piece(c, p)
         pp = skia.Paint(AntiAlias=True)
         for p in self.parts:
             pp.setColor(C(p[5]))
             c.drawCircle(float(p[0]), float(p[1]), float(p[4]), pp)
+        c.drawRect(skia.Rect(0, 0, w, h), skia.Paint(Shader=skia.GradientShader.MakeRadial(
+            (w * 0.45, h * 0.55), w * 0.8, [C((0, 0, 0), 0), C((40, 20, 20), 55)], [0.55, 1])))
+
+    def draw_piece(self, c, p, shadow=False):
+        hw, hh = (p["xb"] - p["xa"]) / 2, (p["yb"] - p["ya"]) / 2
+        s = self.s
+        path = poly(p["poly"])
+        c.save()
+        c.translate(float(p["x"]), float(p["y"]))
+        c.rotate(math.degrees(p["a"]))
+        if shadow:
+            c.save()
+            c.translate(2.5, -3.0)
+            c.drawPath(path, skia.Paint(Color=C((50, 30, 35), 70), AntiAlias=True, MaskFilter=blur(2.5)))
+            c.restore()
+        c.save()
+        c.clipPath(path, doAntiAlias=True)
+        c.drawImageRect(self.tex, skia.Rect(p["xa"] * s, p["ya"] * s, p["xb"] * s, p["yb"] * s),
+                        skia.Rect(-hw, -hh, hw, hh), skia.SamplingOptions(skia.FilterMode.kLinear))
+        c.drawRect(skia.Rect(-hw, -hh, hw, hh), skia.Paint(Shader=skia.GradientShader.MakeLinear(
+            [(-hw, 0), (hw, 0)], [C((255, 255, 255), 70), C((255, 255, 255), 0), C((40, 20, 30), 55)], [0, 0.4, 1])))
+        c.restore()
+        c.restore()
 
     def faces_paint(self, path, col, c, k=0.0):
         c.drawPath(path, skia.Paint(Color=C(light(col, k)), AntiAlias=True))
@@ -624,7 +676,7 @@ class Sable(Scene):
         if fresh:
             y0, y1 = self.top, self.floor
             gl = skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
-                [(xs, y0), (xs + D[0], y1)], [C((255, 255, 255), 80), C((255, 255, 255), 0)]))
+                [(xs, y0), (xs + D[0], y1)], [C((255, 255, 255), 38), C((255, 255, 255), 0)]))
             c.drawPath(poly([(xs, y0), (xs + D[0], y0 + D[1]), (xs + D[0], y1 + D[1]), (xs, y1)]), gl)
 
     def draw_block(self, c, xa, xb, right_face=True):
@@ -632,13 +684,15 @@ class Sable(Scene):
             return
         X0, X1, D = self.bx + xa, self.bx + xb, self.D
         self.faces_paint(poly([(X0, self.top), (X1, self.top), (X1 + D[0], self.top + D[1]),
-                               (X0 + D[0], self.top + D[1])]), self.pal[0], c, 0.14)
+                               (X0 + D[0], self.top + D[1])]), self.pal[0], c, 0.24)
         if right_face:
-            self.band_faces(c, xb, X1, -0.1, fresh=xb < self.bw - 1)
+            self.band_faces(c, xb, X1, -0.17, fresh=xb < self.bw - 1)
         s = self.s
         c.drawImageRect(self.tex, skia.Rect(xa * s, 0, xb * s, self.bh * s), skia.Rect(X0, self.top, X1, self.floor),
                         skia.SamplingOptions(skia.FilterMode.kLinear))
-        c.drawRect(skia.Rect(X0, self.top, X1, self.top + 2.5), skia.Paint(Color=C((255, 255, 255), 80)))
+        c.drawRect(skia.Rect(X0, self.floor - 40, X1, self.floor), skia.Paint(Shader=skia.GradientShader.MakeLinear(
+            [(0, self.floor - 40), (0, self.floor)], [C((30, 15, 25), 0), C((30, 15, 25), 55)])))
+        c.drawRect(skia.Rect(X0, self.top, X1, self.top + 3), skia.Paint(Color=C((255, 255, 255), 120)))
 
     def draw_slice(self, c, f):
         P = self.slice_poly(f)          # 0 haut-gauche, 1 haut-droit, 2 bas-droit (pivot), 3 bas-gauche
@@ -667,27 +721,38 @@ class Sable(Scene):
         c.restore()
 
     def draw_knife(self, c):
-        """Lame plate (vue de biais) : acier brossé, biseau clair, fil brillant, manche noir en haut."""
+        """Couteau vu de biais : lame acier brossé, dos sombre, biseau clair, fil brillant, manche noir riveté."""
         x, yb = self.knife_x, self.knife_y
         D = self.D * 2.3
-        L = 1000
+        L = 380
         blade = poly([(x, yb), (x + D[0], yb + D[1]), (x + D[0], yb + D[1] - L), (x, yb - L)])
         c.drawPath(blade, skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
-            [(x, yb - 380), (x, yb)], [C((128, 136, 148)), C((206, 212, 220)), C((236, 240, 245))], [0, 0.6, 1])))
+            [(x, yb - L), (x, yb)], [C((112, 120, 132)), C((196, 203, 212)), C((228, 233, 239))], [0, 0.55, 1])))
         c.save()
         c.clipPath(blade, doAntiAlias=True)
         c.drawPaint(skia.Paint(Shader=skia.GradientShader.MakeLinear(
-            [(x, yb - 300), (x + D[0], yb + D[1] - 120)],
-            [C((255, 255, 255), 0), C((255, 255, 255), 120), C((255, 255, 255), 0)], [0.35, 0.5, 0.65])))
-        c.drawPath(poly([(x, yb), (x + D[0], yb + D[1]), (x + D[0], yb + D[1] - 22), (x, yb - 22)]),
-                   skia.Paint(Color=C((248, 250, 252), 220), AntiAlias=True))
-        c.restore()
-        c.drawLine(x, yb, x + D[0], yb + D[1], skia.Paint(Color=C((255, 255, 255)), StrokeWidth=2.5, AntiAlias=True))
-        c.drawLine(x, yb - L, x, yb, skia.Paint(Color=C((95, 102, 115), 220), StrokeWidth=2, AntiAlias=True))
-        hy = yb - 430
-        c.drawPath(poly([(x - 6, hy), (x + D[0] + 6, hy + D[1]), (x + D[0] + 6, hy + D[1] - 600), (x - 6, hy - 600)]),
+            [(x, yb), (x + D[0], yb + D[1] - L * 0.6)],
+            [C((255, 255, 255), 0), C((255, 255, 255), 120), C((255, 255, 255), 0), C((255, 255, 255), 0),
+             C((255, 255, 255), 70), C((255, 255, 255), 0)], [0.18, 0.3, 0.38, 0.6, 0.7, 0.8])))
+        c.drawPath(poly([(x, yb), (x + D[0], yb + D[1]), (x + D[0], yb + D[1] - 30), (x, yb - 30)]),
                    skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
-                       [(x, 0), (x + D[0], 0)], [C((40, 40, 46)), C((78, 78, 88)), C((28, 28, 32))], [0, 0.4, 1])))
+                       [(x, yb - 30), (x, yb)], [C((250, 252, 255), 150), C((255, 255, 255), 235)])))
+        c.drawLine(x, yb - 30, x + D[0], yb + D[1] - 30, skia.Paint(Color=C((120, 128, 140), 140), StrokeWidth=1.2,
+                                                                    AntiAlias=True))
+        c.restore()
+        c.drawPath(blade, skia.Paint(Color=C((70, 76, 88), 210), Style=skia.Paint.kStroke_Style, StrokeWidth=1.6,
+                                     AntiAlias=True))
+        c.drawLine(x, yb - L, x, yb - 30, skia.Paint(Color=C((60, 66, 76)), StrokeWidth=3.2, AntiAlias=True))
+        c.drawLine(x, yb, x + D[0], yb + D[1], skia.Paint(Color=C((255, 255, 255)), StrokeWidth=2.4, AntiAlias=True))
+        hy = yb - L
+        handle = poly([(x - 8, hy + 6), (x + D[0] + 8, hy + D[1] + 6), (x + D[0] + 8, hy + D[1] - 420), (x - 8, hy - 420)])
+        c.drawPath(handle, skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
+            [(x, 0), (x + D[0], 0)], [C((34, 32, 36)), C((84, 80, 88)), C((44, 42, 46)), C((20, 19, 22))],
+            [0, 0.35, 0.6, 1])))
+        for k in (0.3, 0.7):
+            rx, ry = x + D[0] * k, hy + D[1] * k - 70
+            c.drawCircle(rx, ry, 6, skia.Paint(Color=C((190, 194, 200)), AntiAlias=True))
+            c.drawCircle(rx - 1.5, ry - 1.5, 2.2, skia.Paint(Color=C((255, 255, 255)), AntiAlias=True))
 
     # ---------- son ----------
     def sound(self, buf, t, kind, kw, rng):
@@ -732,292 +797,337 @@ def area(P):
 
 
 class Squishy(Scene):
+    """Gelée pilotée par un ressort amorti (forme toujours lisse, gigote vraiment) : la presse écrase,
+    relâche -> la gelée s'étire, rebondit, ondule ; toutes les 4 pressions elle éclate."""
     name = "squishy"
-    prewarm_s = 1.2
+    prewarm_s = 0.9
+    PERIOD = 1.6
 
     def __init__(self, w=1080, h=960, seed=0, scale=1.0):
         super().__init__(w, h, seed, scale)
-        self.floor = h * 0.88
-        self.R = 235.0
-        self.N = 48
+        self.floor = h * 0.885
+        self.R = 228.0
+        self.kinds = ["circle", "mochi", "squircle", "heart"]
+        self.nk = 0
         self.stain = self.layer()
         self.drops = []
-        self.plate_y = -40.0
-        self.plate_v = 0.0
         self.cycle = 0
         self.cyc_t = 0.0
-        self.contact = False
-        self.burst_at = None
-        self.alive = False
-        self.shapes = ["circle", "heart", "mochi", "square"]
+        self.flash = 0.0
+        self.col = None
         self.bg = [rgb(c) for c in JELLY_BGS[int(self.rng.integers(len(JELLY_BGS)))]]
+        self.press_k = float(self.rng.uniform(0.36, 0.5))
+        self.burst_t = -9.0
         self.spawn(first=True)
+        self.plate_y = self.rest_plate()
+        self.plate_v = 0.0
 
+    # ---------- forme ----------
     def spawn(self, first=False):
-        r = self.rng
-        self.kind = self.shapes[(self.cycle // 4) % len(self.shapes)] if not first else "circle"
-        self.col = rgb(JELLY_COLORS[int(r.integers(len(JELLY_COLORS)))])
-        self.Q = rest_shape(self.kind, self.R, self.N)
-        self.A0 = area(self.Q)
-        ymax = self.Q[:, 1].max()
-        c0 = np.array([self.w / 2, self.floor - ymax - (0 if first else self.h * 0.9)])
-        self.P = self.Q + c0
-        self.V = np.zeros_like(self.P)
+        kind = self.kinds[self.nk % len(self.kinds)]
+        self.nk += 1
+        prev = self.col
+        while True:
+            col = rgb(JELLY_COLORS[int(self.rng.integers(len(JELLY_COLORS)))])
+            if prev is None or np.abs(col - prev).sum() > 60:
+                break
+        self.col, self.kind = col, kind
+        t = np.linspace(0, 2 * np.pi, 120, endpoint=False)
+        if kind == "heart":
+            x = 16 * np.sin(t) ** 3
+            y = -(13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t))
+        elif kind == "squircle":
+            x = np.sign(np.cos(t)) * np.abs(np.cos(t)) ** 0.5
+            y = np.sign(np.sin(t)) * np.abs(np.sin(t)) ** 0.5
+        else:
+            x, y = np.cos(t), np.sin(t)
+        y = (y - y.min()) / np.ptp(y) * 2 - 1           # y dans [-1, 1] (haut = -1)
+        x = x / (np.abs(x).max())
+        self.Q = np.stack([x, y], 1)
+        self.H0 = 2 * self.R * {"circle": 1.0, "mochi": 0.78, "squircle": 0.9, "heart": 0.95}[kind]
+        self.W0 = self.H0 * {"circle": 1.0, "mochi": 1.38, "squircle": 1.0, "heart": 1.12}[kind]
+        self.s, self.sv = 1.0, 0.0
+        self.wob, self.wph = 0.0, 0.0
         self.alive = True
-        self.landed = first
-        self.rest_w = np.ptp(self.Q[:, 0])
-        self.rest_h = np.ptp(self.Q[:, 1])
-        self.theta = 0.0
+        self.contact = False
+        if first:
+            self.y, self.vy, self.falling = self.floor, 0.0, False
+        else:
+            self.y, self.vy, self.falling = -40.0, 0.0, True
 
+    def rest_plate(self):
+        return self.floor - self.H0 - 120
+
+    def outline(self):
+        s = self.s
+        comp = float(np.clip((1 - s) / 0.75, -0.4, 1.0))
+        sx = s ** -0.62
+        kt = 0.01 + 2.6 * max(comp, 0)
+        kb = 0.55 + 2.4 * max(comp, 0)
+        q = self.Q
+        yn = q[:, 1]
+        yf = np.where(yn < 0, np.tanh(kt * yn) / np.tanh(kt), np.tanh(kb * yn) / np.tanh(kb))
+        bulge = 0.09 * max(comp, 0)
+        x = q[:, 0] * self.W0 / 2 * sx * (1 + bulge * (1 - yf ** 2))
+        yy = yf * self.H0 / 2 * s
+        x = x + self.wob * math.sin(self.wph) * (-yf) * self.H0 * 0.25
+        cy = self.y - self.H0 * s / 2
+        return np.stack([x + self.w / 2, yy + cy], 1)
+
+    # ---------- simulation ----------
     def plate_target(self, tau):
-        """Hauteur du bas de la presse selon la phase du cycle (3 s)."""
-        up = 40.0 - 120
+        up = self.rest_plate()
         pop = (self.cycle % 4) == 3
-        gap = 2 * self.R * (0.1 if pop else self.press_k)
-        lo = self.floor - gap
-        if tau < 0.55:
-            return up + (lo - up) * ease_io(tau / 0.55)
-        if tau < 1.0:
-            return lo + 6 * math.sin((tau - 0.55) * 14) * (0 if pop else 1)
-        if tau < 1.4:
-            return lo + (up - lo) * ease_out((tau - 1.0) / 0.4)
+        lo = self.floor - self.H0 * (0.1 if pop else self.press_k)
+        if tau < 0.45:
+            u = tau / 0.45
+            return up + (lo - up) * (u * u * (3 - 2 * u)) ** 1.3
+        if tau < 0.8:
+            return lo + (0 if pop else 5 * math.sin((tau - 0.45) * 18))
+        if tau < 1.1:
+            return lo + (up - lo) * ease_out((tau - 0.8) / 0.3)
         return up
 
     def step(self, dt):
         self.t += dt
-        if not hasattr(self, "press_k"):
-            self.press_k = float(self.rng.uniform(0.34, 0.5))
-        self.cyc_t += dt
-        if self.cyc_t >= 2.4:
-            self.cyc_t -= 2.4
-            self.cycle += 1
-            self.press_k = float(self.rng.uniform(0.32, 0.52))
-            if not self.alive:
-                self.spawn()
-        newy = self.plate_target(self.cyc_t)
+        waiting = not self.alive or self.falling or self.t < getattr(self, "hold_until", 0.0)
+        if not waiting:
+            self.cyc_t += dt
+            if self.cyc_t >= self.PERIOD:
+                self.cyc_t -= self.PERIOD
+                self.cycle += 1
+                self.press_k = float(self.rng.uniform(0.34, 0.5))
+        if not self.alive and self.t - self.burst_t > 0.5:
+            self.spawn()                                  # la suivante tombe tout de suite
+        if not self.alive or self.falling:
+            # la presse remonte hors champ pour laisser tomber la nouvelle gelée
+            tgt = -140.0 if (not self.alive and self.t - self.burst_t > 0.25) or self.falling else self.plate_y
+            newy = self.plate_y + (tgt - self.plate_y) * min(dt * 9, 1)
+        elif self.t < getattr(self, "hold_until", 0.0):
+            newy = self.plate_y + (self.rest_plate() - self.plate_y) * min(dt * 7, 1)
+        else:
+            newy = self.plate_target(self.cyc_t)
         self.plate_v = (newy - self.plate_y) / max(dt, 1e-6)
         self.plate_y = newy
         if self.alive:
-            sub = 6
-            for _ in range(sub):
-                self.substep(dt / sub)
-            top = self.P[:, 1].min()
-            touching = self.plate_y >= top - 1.5
-            if touching and not self.contact and self.plate_v > 0:
-                self.ev("squelch", dur=0.6, b=1.0)
-            if not touching and self.contact and self.plate_v < 0:
-                self.ev("release")
-            self.contact = touching
-            if (self.cycle % 4) == 3 and np.ptp(self.P[:, 1]) < 2 * self.R * 0.24:
-                self.burst()
+            n = 4
+            for _ in range(n):
+                self.sub(dt / n)
         self.update_drops(dt)
+        self.flash = max(self.flash - dt * 6, 0.0)
 
-    def substep(self, dt):
-        P, V, Q = self.P, self.V, self.Q
-        prev = P.copy()
-        V[:, 1] += 2600 * dt
-        P += V * dt
-        for _ in range(2):
-            c = P.mean(0)
-            d = P - c
-            a = np.sum(d[:, 0] * Q[:, 0] + d[:, 1] * Q[:, 1])
-            b = np.sum(d[:, 1] * Q[:, 0] - d[:, 0] * Q[:, 1])
-            th = math.atan2(b, a)
-            cs, sn = math.cos(th), math.sin(th)
-            G = Q @ np.array([[cs, sn], [-sn, cs]]) + c
-            P += 0.11 * (G - P)
-            self.theta = th
-            A = area(P)
-            gx = 0.5 * (np.roll(P[:, 1], -1) - np.roll(P[:, 1], 1))
-            gy = 0.5 * (np.roll(P[:, 0], 1) - np.roll(P[:, 0], -1))
-            den = np.sum(gx * gx + gy * gy) + 1e-9
-            lam = -(A - self.A0) / den
-            P[:, 0] += 0.9 * lam * gx
-            P[:, 1] += 0.9 * lam * gy
-        fl = P[:, 1] > self.floor
-        if fl.any():
-            P[fl, 1] = self.floor
-            P[fl, 0] = prev[fl, 0] + (P[fl, 0] - prev[fl, 0]) * 0.55
-            if not self.landed:
-                self.landed = True
+    def sub(self, dt):
+        if self.falling:
+            self.vy += 3000 * dt
+            self.y += self.vy * dt
+            if self.y >= self.floor:
+                self.y = self.floor
+                self.sv -= self.vy * 0.0016
+                self.vy = 0.0
+                self.falling = False
+                self.wob, self.wph = 0.05, 0.0
+                self.hold_until = self.t + 0.55
+                self.cyc_t = 0.0
+                self.cycle += 1
                 self.ev("boing")
-        pl = P[:, 1] < self.plate_y
-        if pl.any() and self.plate_y > -10:
-            P[pl, 1] = self.plate_y
-        P[:, 0] = np.clip(P[:, 0], 6, self.w - 6)
-        V = (P - prev) / dt
-        vcm = V.mean(0)
-        rel = (V - vcm) * 0.994
-        sp = np.hypot(rel[:, 0], rel[:, 1])[:, None]
-        rel = np.where(sp > 1800, rel * 1800 / np.maximum(sp, 1e-6), rel)
-        if vcm[1] < 0 and P[:, 1].max() > self.floor - 6:   # ne décolle pas du sol en se relâchant
-            vcm[1] *= 0.35
-        vcm[0] *= 0.99
-        self.V = rel + vcm
-        self.P = P
+        self.sv += (520 * (1 - self.s) - 11 * self.sv) * dt
+        self.sv = float(np.clip(self.sv, -14, 14))
+        self.s = float(np.clip(self.s + self.sv * dt, 0.05, 1.6))
+        top = self.y - self.H0 * self.s
+        touching = self.plate_y > top and not self.falling
+        if touching:
+            ns = max((self.y - self.plate_y) / self.H0, 0.05)
+            self.sv = (ns - self.s) / dt
+            self.s = ns
+            if not self.contact:
+                self.ev("squelch", dur=0.42)
+        elif self.contact:
+            self.ev("release")
+            self.wob, self.wph = 0.07, 0.0
+        self.contact = touching
+        self.wob *= math.exp(-4.5 * dt)
+        self.wph += 10.5 * dt
+        if (self.cycle % 4) == 3 and self.s < 0.2:
+            self.burst()
 
     def burst(self):
         self.alive = False
         self.contact = False
-        c = self.P.mean(0)
-        for _ in range(240):
-            a = self.rng.uniform(-math.pi, 0)
-            sp = self.rng.uniform(300, 1500)
-            x, y = c[0] + self.rng.normal(0, 70), self.floor - self.rng.uniform(5, 50)
-            self.drops.append([x, y, math.cos(a) * sp * 1.3, math.sin(a) * sp * 0.9 - 250,
-                               self.rng.uniform(5, 19), 1.0])
-        self.flash = 1.0
+        self.burst_t = self.t
+        cx = self.w / 2
+        for _ in range(70):
+            a = self.rng.uniform(-math.pi * 0.95, -math.pi * 0.05)
+            sp = self.rng.uniform(350, 1500)
+            self.drops.append([cx + self.rng.normal(0, 90), self.floor - self.rng.uniform(5, 40), math.cos(a) * sp * 1.25,
+                               math.sin(a) * sp, self.rng.uniform(7, 24), self.col.copy()])
         sc = self.stain.getCanvas()
-        sc.drawOval(skia.Rect(c[0] - 330, self.floor - 26, c[0] + 330, self.floor + 26),
-                    skia.Paint(Color=C(self.col, 150), AntiAlias=True, MaskFilter=blur(3)))
+        sc.drawOval(skia.Rect(cx - 340, self.floor - 24, cx + 340, self.floor + 24),
+                    skia.Paint(Color=C(light(self.col, -0.05), 170), AntiAlias=True, MaskFilter=blur(4)))
+        self.flash = 0.55
         self.ev("pop")
 
     def update_drops(self, dt):
         keep = []
         sc = self.stain.getCanvas()
         for d in self.drops:
-            d[3] += 2600 * dt
+            d[3] += 2800 * dt
             d[0] += d[2] * dt
             d[1] += d[3] * dt
             if d[1] >= self.floor and d[3] > 0:
                 r = d[4]
-                sc.drawOval(skia.Rect(d[0] - r * 1.8, self.floor - r * 0.45, d[0] + r * 1.8, self.floor + r * 0.45),
-                            skia.Paint(Color=C(self.col, 170), AntiAlias=True))
+                sc.drawOval(skia.Rect(d[0] - r * 1.9, self.floor - r * 0.42, d[0] + r * 1.9, self.floor + r * 0.42),
+                            skia.Paint(Color=C(d[5], 185), AntiAlias=True))
                 continue
-            if -50 < d[0] < self.w + 50 and d[1] < self.h + 50:
+            if -60 < d[0] < self.w + 60:
                 keep.append(d)
         self.drops = keep
 
+    # ---------- dessin ----------
     def draw(self, c):
         w, h, fl = self.w, self.h, self.floor
         wt, wb, tt, tb = self.bg
         c.drawRect(skia.Rect(0, 0, w, fl), skia.Paint(Shader=skia.GradientShader.MakeLinear(
             [(0, 0), (0, fl)], [C(wt), C(wb)])))
-        c.drawRect(skia.Rect(0, fl - 60, w, h), skia.Paint(Shader=skia.GradientShader.MakeLinear(
-            [(0, fl - 60), (0, h)], [C(tt), C(tb)])))
-        c.drawRect(skia.Rect(0, fl - 62, w, fl - 58), skia.Paint(Color=C(light(tt, 0.5), 170)))
-        # taches qui sèchent doucement
-        a = 255 if self.alive or self.drops else 255
-        self.blit(c, self.stain, a)
-        if self.cyc_t > 1.8 and self.alive:
-            self.stain.getCanvas().drawPaint(skia.Paint(Color=skia.Color(0, 0, 0, 10),
+        c.drawRect(skia.Rect(0, 0, w, fl), skia.Paint(Shader=skia.GradientShader.MakeRadial(
+            (w / 2, fl - 260), 560, [C((255, 255, 255), 120), C((255, 255, 255), 0)])))
+        c.drawRect(skia.Rect(0, fl, w, h), skia.Paint(Shader=skia.GradientShader.MakeLinear(
+            [(0, fl), (0, h)], [C(tt), C(tb)])))
+        c.drawRect(skia.Rect(0, fl - 1.5, w, fl + 1.5), skia.Paint(Color=C(light(tt, 0.6), 200)))
+        if self.alive:
+            self.draw_reflection(c)
+        self.blit(c, self.stain)
+        if self.alive and self.cyc_t > 1.5:
+            self.stain.getCanvas().drawPaint(skia.Paint(Color=skia.Color(0, 0, 0, 6),
                                                         BlendMode=skia.BlendMode.kDstOut))
         if self.alive:
             self.draw_jelly(c)
-        dp = skia.Paint(AntiAlias=True)
         for d in self.drops:
-            dp.setColor(C(self.col))
-            c.drawCircle(float(d[0]), float(d[1]), float(d[4]), dp)
-            dp.setColor(C((255, 255, 255), 170))
-            c.drawCircle(float(d[0] - d[4] * 0.3), float(d[1] - d[4] * 0.35), float(d[4] * 0.28), dp)
+            x, y, r, dc = float(d[0]), float(d[1]), float(d[4]), d[5]
+            c.drawCircle(x, y, r, skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeRadial(
+                (x - r * 0.3, y - r * 0.35), r * 1.3, [C(light(dc, 0.5)), C(dc), C(light(dc, -0.25))],
+                [0, 0.45, 1])))
+            c.drawCircle(x - r * 0.35, y - r * 0.4, r * 0.22, skia.Paint(Color=C((255, 255, 255), 210), AntiAlias=True))
         self.draw_press(c)
-        fl_ = getattr(self, "flash", 0.0)
-        if fl_ > 0:
-            c.drawRect(skia.Rect(0, 0, w, h), skia.Paint(Color=C((255, 255, 255), 180 * fl_)))
-            self.flash = max(fl_ - 0.12, 0.0)
+        if self.flash > 0:
+            c.drawRect(skia.Rect(0, 0, w, h), skia.Paint(Color=C((255, 255, 255), 255 * self.flash)))
+        vg = skia.GradientShader.MakeRadial((w / 2, h * 0.55), w * 0.85, [C((0, 0, 0), 0), C((0, 0, 0), 45)], [0.6, 1])
+        c.drawRect(skia.Rect(0, 0, w, h), skia.Paint(Shader=vg))
+
+    def draw_reflection(self, c):
+        P = self.outline()
+        path = smooth_path(P)
+        c.save()
+        c.clipRect(skia.Rect(0, self.floor, self.w, self.h))
+        c.translate(0, 2 * self.floor)
+        c.scale(1, -1)
+        c.drawPath(path, skia.Paint(Color=C(self.col, 60), AntiAlias=True, MaskFilter=blur(3)))
+        c.restore()
+        tt = self.bg[2]
+        c.drawRect(skia.Rect(0, self.floor, self.w, self.h), skia.Paint(Shader=skia.GradientShader.MakeLinear(
+            [(0, self.floor), (0, self.floor + 110)], [C(tt, 0), C(tt, 235)])))
 
     def draw_jelly(self, c):
-        P = self.P
-        cen = P.mean(0)
-        R = self.R
-        cs, sn = math.cos(-self.theta), math.sin(-self.theta)
-        loc = (P - cen) @ np.array([[cs, -sn], [sn, cs]]).T
-        sx = max(np.ptp(loc[:, 0]) / self.rest_w, 0.3)
-        sy = max(np.ptp(loc[:, 1]) / self.rest_h, 0.2)
-        bw = np.ptp(P[:, 0])
-        hgt = self.floor - P[:, 1].max()
-        sa = int(np.clip(90 - hgt * 0.25, 10, 90))
-        c.drawOval(skia.Rect(cen[0] - bw * 0.55, self.floor - 16, cen[0] + bw * 0.55, self.floor + 14),
-                   skia.Paint(Color=C((60, 30, 50), sa), AntiAlias=True, MaskFilter=blur(12)))
-        c.drawOval(skia.Rect(cen[0] - bw * 0.42, self.floor - 10, cen[0] + bw * 0.42, self.floor + 18),
-                   skia.Paint(Color=C(light(self.col, 0.3), 90), AntiAlias=True, MaskFilter=blur(16)))
-        path = smooth_path(P)
+        P = self.outline()
+        x0, x1 = float(P[:, 0].min()), float(P[:, 0].max())
+        y0, y1 = float(P[:, 1].min()), float(P[:, 1].max())
+        bw, bh = x1 - x0, y1 - y0
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
         col = self.col
-        g = skia.GradientShader.MakeRadial(
-            (float(cen[0] - 0.35 * R * sx), float(cen[1] - 0.45 * R * sy)), float(1.7 * R * max(sx, sy)),
-            [C(light(col, 0.6)), C(col), C(light(col, -0.28))], [0.0, 0.5, 1.0])
-        c.drawPath(path, skia.Paint(Shader=g, AntiAlias=True))
+        lift = self.floor - y1
+        c.drawOval(skia.Rect(cx - bw * 0.52, self.floor - 14, cx + bw * 0.52, self.floor + 12),
+                   skia.Paint(Color=C(light(col, -0.55), int(np.clip(110 - lift * 0.3, 15, 110))), AntiAlias=True,
+                              MaskFilter=blur(13)))
+        path = smooth_path(P)
+        c.drawPath(path, skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
+            [(cx, y0), (cx, y1)], [C(light(col, 0.32)), C(col), C(light(col, -0.12))], [0, 0.55, 1])))
         c.save()
         c.clipPath(path, doAntiAlias=True)
-        c.drawPath(path, skia.Paint(Color=C(light(col, -0.35), 150), Style=skia.Paint.kStroke_Style,
-                                    StrokeWidth=26, AntiAlias=True, MaskFilter=blur(10)))
+        m = skia.Matrix()
+        m.setScale(bw / 2, bh / 2)
+        m.postTranslate(cx, cy)
+        rim = skia.GradientShader.MakeRadial((0, 0), 1.0, [C(col, 0), C(col, 0), C(light(col, -0.38), 200)],
+                                             [0, 0.72, 1.0], skia.TileMode.kClamp, 0, m)
+        c.drawPaint(skia.Paint(Shader=rim, AntiAlias=True))
+        c.drawOval(skia.Rect(cx - bw * 0.05, y1 - bh * 0.42, cx + bw * 0.46, y1 - bh * 0.02),
+                   skia.Paint(Color=C(light(col, 0.55), 110), AntiAlias=True, MaskFilter=blur(bh * 0.08 + 4)))
         c.restore()
-
-        def at(ox, oy):
-            v = np.array([ox * R * sx, oy * R * sy])
-            r = np.array([[math.cos(self.theta), -math.sin(self.theta)],
-                          [math.sin(self.theta), math.cos(self.theta)]])
-            return cen + r @ v
-
         c.save()
-        hl = at(-0.36, -0.48)
-        c.translate(float(hl[0]), float(hl[1]))
-        c.rotate(-28 + math.degrees(self.theta))
-        c.drawOval(skia.Rect(-0.24 * R * sx, -0.11 * R * sy, 0.24 * R * sx, 0.11 * R * sy),
-                   skia.Paint(Color=C((255, 255, 255), 200), AntiAlias=True, MaskFilter=blur(3.5)))
+        c.translate(cx - bw * 0.2, y0 + bh * 0.2)
+        c.rotate(-24)
+        c.drawOval(skia.Rect(-bw * 0.17, -bh * 0.07, bw * 0.17, bh * 0.07),
+                   skia.Paint(Color=C((255, 255, 255), 215), AntiAlias=True, MaskFilter=blur(2.5)))
         c.restore()
-        d2 = at(-0.08, -0.66)
-        c.drawCircle(float(d2[0]), float(d2[1]), float(0.05 * R), skia.Paint(Color=C((255, 255, 255), 220),
-                                                                              AntiAlias=True))
-        # visage kawaii
-        squint = sy < 0.74
-        ink = skia.Paint(Color=C((40, 25, 45)), AntiAlias=True)
+        c.drawCircle(cx + bw * 0.02, y0 + bh * 0.12, max(bh * 0.028, 3),
+                     skia.Paint(Color=C((255, 255, 255), 230), AntiAlias=True))
+        c.drawPath(path, skia.Paint(Color=C(light(col, -0.45), 90), Style=skia.Paint.kStroke_Style,
+                                    StrokeWidth=2, AntiAlias=True))
+        # visage
+        s = self.s
+        sx = s ** -0.62
+        fy = cy + bh * 0.06
+        ink = skia.Paint(Color=C((45, 25, 48)), AntiAlias=True)
+        squint = s < 0.7
+        ex = self.R * 0.3 * min(sx, 1.6)
         for side in (-1, 1):
-            e = at(0.3 * side, -0.02)
+            exx = cx + side * ex
             if squint:
-                st = skia.Paint(Color=C((40, 25, 45)), AntiAlias=True, Style=skia.Paint.kStroke_Style,
-                                StrokeWidth=7, StrokeCap=skia.Paint.kRound_Cap, StrokeJoin=skia.Paint.kRound_Join)
-                k = 16
-                pth = skia.Path()
-                pth.moveTo(float(e[0] - side * k), float(e[1] - k * 0.8))
-                pth.lineTo(float(e[0] + side * k * 0.6), float(e[1]))
-                pth.lineTo(float(e[0] - side * k), float(e[1] + k * 0.8))
-                c.drawPath(pth, st)
+                st = skia.Paint(Color=C((45, 25, 48)), AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=7.5,
+                                StrokeCap=skia.Paint.kRound_Cap, StrokeJoin=skia.Paint.kRound_Join)
+                k = 15
+                p = skia.Path()
+                p.moveTo(exx - side * k, fy - k * 0.75)
+                p.lineTo(exx + side * k * 0.55, fy)
+                p.lineTo(exx - side * k, fy + k * 0.75)
+                c.drawPath(p, st)
             else:
-                rx, ry = 0.075 * R * sx ** 0.5, 0.1 * R * sy
-                c.drawOval(skia.Rect(float(e[0] - rx), float(e[1] - ry), float(e[0] + rx), float(e[1] + ry)), ink)
-                c.drawCircle(float(e[0] - rx * 0.3), float(e[1] - ry * 0.4), float(rx * 0.38),
-                             skia.Paint(Color=C((255, 255, 255)), AntiAlias=True))
-            b = at(0.5 * side, 0.16)
-            c.drawOval(skia.Rect(float(b[0] - 22 * sx), float(b[1] - 11 * sy), float(b[0] + 22 * sx),
-                                 float(b[1] + 11 * sy)),
-                       skia.Paint(Color=C((255, 120, 150), 110), AntiAlias=True, MaskFilter=blur(4)))
-        m = at(0, 0.17)
+                rx, ry = 16.5 * sx ** 0.4, 23 * min(s, 1.25)
+                c.drawOval(skia.Rect(exx - rx, fy - ry, exx + rx, fy + ry), ink)
+                c.drawCircle(exx - rx * 0.32, fy - ry * 0.42, rx * 0.4, skia.Paint(Color=C((255, 255, 255)),
+                                                                                   AntiAlias=True))
+            bxx = cx + side * ex * 1.62
+            c.drawOval(skia.Rect(bxx - 24, fy + 22 - 10, bxx + 24, fy + 22 + 10),
+                       skia.Paint(Color=C((255, 110, 145), 105), AntiAlias=True, MaskFilter=blur(5)))
+        my = fy + 30 * min(s, 1.1)
         if squint:
-            c.drawOval(skia.Rect(float(m[0] - 13 * sx), float(m[1] - 15 * sy), float(m[0] + 13 * sx),
-                                 float(m[1] + 15 * sy)), ink)
+            c.drawOval(skia.Rect(cx - 13, my - 13 * s - 4, cx + 13, my + 13 * s + 4), ink)
         else:
-            st = skia.Paint(Color=C((40, 25, 45)), AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=5.5,
+            st = skia.Paint(Color=C((45, 25, 48)), AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=5.5,
                             StrokeCap=skia.Paint.kRound_Cap)
-            pth = skia.Path()
-            pth.moveTo(float(m[0] - 14 * sx), float(m[1] - 3))
-            pth.quadTo(float(m[0] - 7 * sx), float(m[1] + 8 * sy), float(m[0]), float(m[1] - 1))
-            pth.quadTo(float(m[0] + 7 * sx), float(m[1] + 8 * sy), float(m[0] + 14 * sx), float(m[1] - 3))
-            c.drawPath(pth, st)
+            p = skia.Path()
+            p.moveTo(cx - 14, my - 3)
+            p.quadTo(cx - 7, my + 8, cx, my - 1)
+            p.quadTo(cx + 7, my + 8, cx + 14, my - 3)
+            c.drawPath(p, st)
 
     def draw_press(self, c):
         y = self.plate_y
         cx = self.w / 2
-        rod = skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
-            [(cx - 48, 0), (cx + 48, 0)], [C((120, 128, 140)), C((236, 240, 246)), C((150, 158, 170)), C((90, 96, 108))],
-            [0, 0.35, 0.7, 1]))
-        c.drawRect(skia.Rect(cx - 48, -10, cx + 48, y - 54), rod)
-        pl = skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
-            [(0, y - 60), (0, y)], [C((244, 246, 250)), C((178, 186, 198)), C((110, 116, 128))], [0, 0.55, 1]))
-        c.drawRoundRect(skia.Rect(cx - 360, y - 60, cx + 360, y), 12, 12, pl)
-        c.drawRect(skia.Rect(cx - 352, y - 57, cx + 352, y - 54), skia.Paint(Color=C((255, 255, 255), 200)))
-        c.drawRoundRect(skia.Rect(cx - 70, y - 82, cx + 70, y - 58), 8, 8,
-                        skia.Paint(Color=C((96, 102, 114)), AntiAlias=True))
+        steel = [C((96, 104, 116)), C((238, 242, 247)), C((160, 168, 180)), C((84, 90, 102))]
+        c.drawRect(skia.Rect(cx - 46, -20, cx + 46, y - 70), skia.Paint(AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
+            [(cx - 46, 0), (cx + 46, 0)], steel, [0, 0.33, 0.7, 1])))
+        c.drawRoundRect(skia.Rect(cx - 82, y - 96, cx + 82, y - 62), 8, 8, skia.Paint(
+            AntiAlias=True, Shader=skia.GradientShader.MakeLinear([(0, y - 96), (0, y - 62)],
+                                                                  [C((120, 126, 138)), C((70, 74, 84))])))
+        c.drawRoundRect(skia.Rect(cx - 360, y - 64, cx + 360, y), 14, 14, skia.Paint(
+            AntiAlias=True, Shader=skia.GradientShader.MakeLinear([(0, y - 64), (0, y)],
+                                                                  [C((246, 248, 251)), C((190, 197, 208)),
+                                                                   C((118, 124, 136))], [0, 0.6, 1])))
+        c.drawRect(skia.Rect(cx - 350, y - 61, cx + 350, y - 58), skia.Paint(Color=C((255, 255, 255), 220)))
+        c.drawRect(skia.Rect(cx - 356, y - 5, cx + 356, y), skia.Paint(Color=C((70, 74, 84), 160)))
+        for bx in (-310, 310):
+            c.drawCircle(cx + bx, y - 32, 8, skia.Paint(Color=C((130, 136, 148)), AntiAlias=True))
+            c.drawCircle(cx + bx - 2, y - 34, 3, skia.Paint(Color=C((235, 238, 244)), AntiAlias=True))
 
     def sound(self, buf, t, kind, kw, rng):
         if kind == "squelch":
-            _add(buf, t, snd_squelch(rng, kw["dur"], kw.get("b", 1.0)), 0.7)
+            _add(buf, t, snd_squelch(rng, kw["dur"], 1.0), 0.75)
         elif kind == "release":
-            _add(buf, t, snd_squelch(rng, 0.28, 1.6), 0.45)
+            _add(buf, t, snd_squelch(rng, 0.22, 1.7), 0.45)
+            _add(buf, t + 0.02, snd_boing(float(rng.uniform(300, 380)), 0.35), 0.18)
         elif kind == "pop":
-            _add(buf, t, snd_pop(rng), 0.9)
+            _add(buf, t, snd_pop(rng), 0.95)
         elif kind == "boing":
-            _add(buf, t, snd_boing(float(rng.uniform(180, 260))), 0.5)
+            _add(buf, t, snd_boing(float(rng.uniform(180, 240))), 0.5)
 
 
 # ============================== BALLE ==============================
@@ -1036,6 +1146,8 @@ class Balle(Scene):
         self.sparks = []
         self.trail = []
         self.waves = []
+        self.frags = []
+        self.hits = []
         self.new_round(first=True)
 
     def new_round(self, first=False):
@@ -1056,7 +1168,7 @@ class Balle(Scene):
         self.ball = np.array([self.cx, self.cy], float)
         a = r.uniform(0, 2 * np.pi)
         self.vel = np.array([math.cos(a), math.sin(a)]) * 520.0
-        self.br = 14.0
+        self.br = 17.0
         self.bhue = self.base_hue
         self.escaped_at = None
         self.trail = []
@@ -1072,14 +1184,24 @@ class Balle(Scene):
         sub = 8
         for _ in range(sub):
             self.substep(dt / sub)
-        self.trail.append((self.ball.copy(), self.bhue))
-        self.trail = self.trail[-22:]
+        self.trail.append((self.ball.copy(), self.bhue, self.t))
+        self.trail = [p for p in self.trail if self.t - p[2] < 0.42]
         for s in self.sparks:
             s[3] += 900 * dt
             s[0] += s[2] * dt
             s[1] += s[3] * dt
             s[5] -= dt / s[6]
         self.sparks = [s for s in self.sparks if s[5] > 0]
+        for f in self.frags:
+            f["vy"] += 900 * dt
+            f["x"] += f["vx"] * dt
+            f["y"] += f["vy"] * dt
+            f["rot"] += f["spin"] * dt
+            f["life"] -= dt / 1.1
+        self.frags = [f for f in self.frags if f["life"] > 0]
+        for hh in self.hits:
+            hh[2] += dt
+        self.hits = [hh for hh in self.hits if hh[2] < 0.28]
         for wv in self.waves:
             wv[1] += dt
         self.waves = [wv for wv in self.waves if wv[1] < 0.6]
@@ -1130,23 +1252,31 @@ class Balle(Scene):
             self.ev("note", m=chord[pat[self.n_bounce % 8]])
             self.n_bounce += 1
             p = self.ball + n * self.br
-            for _ in range(7):
-                a = math.atan2(-n[1], -n[0]) + self.rng.normal(0, 0.7)
-                sp = self.rng.uniform(120, 380)
-                self.sparks.append([p[0], p[1], math.cos(a) * sp, math.sin(a) * sp, rg["hue"], 1.0, 0.35, 2.5])
+            self.hits.append([p[0], p[1], 0.0, rg["hue"]])
+            for _ in range(6):
+                a = math.atan2(-n[1], -n[0]) + self.rng.normal(0, 0.6)
+                sp = self.rng.uniform(140, 360)
+                self.sparks.append([p[0], p[1], math.cos(a) * sp, math.sin(a) * sp, rg["hue"], 1.0, 0.28, 2.6])
 
     def break_ring(self, i):
         rg = self.rings[i]
         rg["alive"] = False
-        for _ in range(110):
-            a = self.rng.uniform(0, 2 * np.pi)
-            rel = (a - rg["rot"] + math.pi) % (2 * math.pi) - math.pi
-            if abs(rel) < rg["gap"] / 2:
-                continue
+        nf = int(np.clip(rg["r"] / 16, 8, 26))
+        span = 2 * math.pi - rg["gap"]
+        for i in range(nf):
+            a = rg["rot"] + rg["gap"] / 2 + span * (i + 0.5) / nf
+            half = math.degrees(span / nf / 2) * 0.82
             x, y = self.cx + math.cos(a) * rg["r"], self.cy + math.sin(a) * rg["r"]
-            sp = self.rng.uniform(90, 420)
-            self.sparks.append([x, y, math.cos(a) * sp + self.rng.normal(0, 40), math.sin(a) * sp - 120,
-                                rg["hue"], 1.0, self.rng.uniform(0.7, 1.3), 4.0])
+            sp = self.rng.uniform(160, 460)
+            self.frags.append({"x": x, "y": y, "vx": math.cos(a) * sp, "vy": math.sin(a) * sp - 150, "rot": a,
+                               "spin": self.rng.normal(0, 4), "r": rg["r"], "half": half, "hue": rg["hue"],
+                               "life": self.rng.uniform(0.8, 1.1)})
+        for _ in range(40):
+            a = self.rng.uniform(0, 2 * np.pi)
+            x, y = self.cx + math.cos(a) * rg["r"], self.cy + math.sin(a) * rg["r"]
+            sp = self.rng.uniform(80, 380)
+            self.sparks.append([x, y, math.cos(a) * sp, math.sin(a) * sp - 100, rg["hue"], 1.0,
+                                self.rng.uniform(0.5, 0.9), 2.4])
         self.waves.append([rg["r"], 0.0, rg["hue"]])
         chord = CHORDS[(self.n_bounce // 8) % 4]
         self.ev("break", ms=[chord[0] + 12, chord[2] + 12, chord[4] + 12])
@@ -1189,18 +1319,39 @@ class Balle(Scene):
                                                            AntiAlias=True))
         for s in self.sparks:
             col = hsv(s[4], 0.75, 1)
-            sp = math.hypot(s[2], s[3]) + 1e-6
-            L = min(sp * 0.03, 14)
-            c.drawLine(float(s[0]), float(s[1]), float(s[0] - s[2] / sp * L), float(s[1] - s[3] / sp * L),
-                       skia.Paint(Color=C(light(col, 0.3), 255 * min(s[5], 1)), StrokeWidth=s[7], AntiAlias=True,
-                                  StrokeCap=skia.Paint.kRound_Cap))
+            a = max(min(s[5], 1), 0)
+            r = s[7] * (0.5 + 0.5 * a)
+            c.drawCircle(float(s[0]), float(s[1]), r * 2.6, skia.Paint(Color=C(col, 70 * a), AntiAlias=True))
+            c.drawCircle(float(s[0]), float(s[1]), r, skia.Paint(Color=C(light(col, 0.5), 255 * a), AntiAlias=True))
+        for f in self.frags:
+            col = hsv(f["hue"], 0.85, 1)
+            a = max(min(f["life"], 1), 0)
+            c.save()
+            c.translate(float(f["x"]), float(f["y"]))
+            c.rotate(math.degrees(f["rot"]))
+            oval = skia.Rect(-f["r"], -f["r"], f["r"], f["r"])
+            c.translate(-f["r"], 0)
+            c.drawArc(oval, -f["half"], 2 * f["half"], False, skia.Paint(Color=C(col, 90 * a), StrokeWidth=16,
+                                                                       Style=skia.Paint.kStroke_Style, AntiAlias=True,
+                                                                       StrokeCap=skia.Paint.kRound_Cap))
+            c.drawArc(oval, -f["half"], 2 * f["half"], False, skia.Paint(Color=C(light(col, 0.4), 255 * a), StrokeWidth=6,
+                                                                       Style=skia.Paint.kStroke_Style, AntiAlias=True,
+                                                                       StrokeCap=skia.Paint.kRound_Cap))
+            c.restore()
+        for x, y, age, hue in self.hits:
+            k = age / 0.28
+            c.drawCircle(float(x), float(y), 6 + 34 * ease_out(k), skia.Paint(
+                Color=C(light(hsv(hue, 0.6, 1), 0.3), 220 * (1 - k)), Style=skia.Paint.kStroke_Style,
+                StrokeWidth=3.5 * (1 - k) + 0.5, AntiAlias=True))
         n = len(self.trail)
+        bgc = np.array([7, 7, 14], float)
         for i in range(1, n):
-            (p0, _), (p1, hue) = self.trail[i - 1], self.trail[i]
+            (p0, _, _), (p1, hue, _) = self.trail[i - 1], self.trail[i]
             k = i / n
+            col = bgc + (hsv(hue, 0.8, 1) - bgc) * (k ** 1.4) * 0.85
             c.drawLine(float(p0[0]), float(p0[1]), float(p1[0]), float(p1[1]),
-                       skia.Paint(Color=C(hsv(hue, 0.8, 1), 170 * k), StrokeWidth=self.br * 1.6 * k,
-                                  AntiAlias=True, StrokeCap=skia.Paint.kRound_Cap))
+                       skia.Paint(Color=C(col), StrokeWidth=self.br * 1.7 * k ** 0.7, AntiAlias=True,
+                                  StrokeCap=skia.Paint.kRound_Cap))
         bc = hsv(self.bhue, 0.7, 1)
         bx, by = float(self.ball[0]), float(self.ball[1])
         c.drawCircle(bx, by, self.br * 2.2, skia.Paint(Color=C(bc, 110), AntiAlias=True, MaskFilter=blur(12)))
