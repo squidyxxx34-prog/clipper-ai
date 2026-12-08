@@ -51,6 +51,7 @@ DEFAULT_CFG = {
     "hashtags_en": "#fyp #viral #shorts",
     "duree_split": [20, 45],
     "scene_split": "auto",
+    "scenes_split": ["sable", "squishy", "balle"],
     "fps_split": 60,
     "split_bas_masque": 0.0,
     "titres_secours_fr": ["ATTENDS LA FIN…\\NPERSONNE L'A VU VENIR", "IL A VRAIMENT FAIT ÇA…\\NREGARDE BIEN",
@@ -125,6 +126,19 @@ def stable(p, quiet=30):
         return time.time() - p.stat().st_mtime > quiet
     except FileNotFoundError:
         return False
+
+
+def ensure_deps():
+    """Dépendances du mode split ajoutées après l'installation : installées toutes seules au besoin."""
+    missing = []
+    for mod, pkg in (("skia", "skia-python"), ("scipy", "scipy")):
+        try:
+            __import__(mod)
+        except ImportError:
+            missing.append(pkg)
+    if missing:
+        log(f"installation de {' '.join(missing)} (une seule fois)…")
+        subprocess.run([PY, "-m", "pip", "install", "-q", *missing], check=False)
 
 
 # ------------------------------------------------------------------ liens
@@ -521,7 +535,8 @@ def build_split_spec(src, info, cand, pick, db, words, cfg, work, out_mp4, k, sc
     header = re.sub(r"\\(?!N)", "", header).upper()
     if scene is None:
         sc = cfg.get("scene_split", "auto")
-        scene = sc if sc in SPLIT_SCENES else SPLIT_SCENES[(k - 1 + sum(map(ord, src.name))) % 3]
+        pool = [s for s in cfg.get("scenes_split", SPLIT_SCENES) if s in SPLIT_SCENES] or SPLIT_SCENES
+        scene = sc if sc in SPLIT_SCENES else pool[(k - 1 + sum(map(ord, src.name))) % len(pool)]
     return {
         "src": str(src), "transcript": str(work / "transcript.json"), "out": str(out_mp4), "assets": str(ASSETS),
         "work": str(work / f"split_{cand['id']}"), "segments": segs, "split": 0.5, "top": top,
@@ -606,6 +621,7 @@ def run():
         log("déjà en cours, je laisse finir")
         return
     cfg = load_cfg()
+    ensure_deps()
     fetch_links(cfg)
     queue = [(f, None) for f in sorted(INBOX.iterdir()) if f.suffix.lower() in VIDEO_EXT] + \
             [(f, "gameplay") for f in sorted((INBOX / "gameplay").iterdir()) if f.suffix.lower() in VIDEO_EXT] + \
@@ -629,6 +645,7 @@ if __name__ == "__main__":
             d.mkdir(parents=True, exist_ok=True)
         forced = "gameplay" if "--gameplay" in sys.argv else ("split" if "--split" in sys.argv else None)
         scene = sys.argv[sys.argv.index("--scene") + 1] if "--scene" in sys.argv else None
+        ensure_deps()
         process(sys.argv[2], load_cfg(), forced, scene)
     else:
         run()

@@ -57,7 +57,7 @@ reupload, aucun risque de « contenu non original » ni de son coupé :
 
 Claude choisit les moments « histoire » (setup → chute compréhensible sans contexte), écrit le titre-question,
 les silences sont coupés (jump cuts), mots clés en vert, emoji + boom + punch-in sur la chute, -14 LUFS, 60 fps.
-Réglages dans `config.json` : `duree_split` (20–45 s), `scene_split` (`auto` = alterne les 3), `fps_split`,
+Réglages dans `config.json` : `duree_split` (20–45 s), `scene_split` (`auto` = alterne celles de `scenes_split`), `fps_split`,
 `split_bas_masque` (ex. `0.2` pour sortir du cadre des sous-titres incrustés en bas de la source).
 
 À la main : `clip video.mp4 --split`, ou une spec JSON (exemple dans `examples/split_spacex.json`) :

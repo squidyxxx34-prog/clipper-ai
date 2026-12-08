@@ -11,5 +11,10 @@
   "qualite_max": 2160,
   "notifications": true,
   "hashtags_fr": "#pourtoi #viral #fyp",
-  "hashtags_en": "#fyp #viral #shorts"
+  "hashtags_en": "#fyp #viral #shorts",
+  "duree_split": [20, 45],
+  "scene_split": "auto",
+  "scenes_split": ["sable", "squishy", "balle"],
+  "fps_split": 60,
+  "split_bas_masque": 0.0
 }
