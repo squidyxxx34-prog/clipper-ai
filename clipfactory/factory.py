@@ -160,6 +160,7 @@ def fetch_links(cfg):
             if section:                        # ex: "URL 12:30-15:00" pour un live de 3 h
                 cmd += ["--download-sections", f"*{section}"]
             log(f"téléchargement {url} {section or ''}")
+            (lst.parent / ".dl").mkdir(exist_ok=True)
             ok = subprocess.run(cmd + [url]).returncode == 0
             lines[i] = f"# {'ok' if ok else 'ERREUR'} {datetime.now():%d/%m %H:%M} {line}"
             changed = True

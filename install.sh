@@ -39,6 +39,7 @@ step "Dossiers ~/Movies/ClipFactory"
 mkdir -p "$CF/inbox/gameplay" "$CF/inbox/split" "$CF/a-poster" "$CF/traites/erreurs" "$CF/.work" "$CF/.logs"
 [ -f "$CF/config.json" ] || cp "$ROOT/config.json" "$CF/config.json"
 [ -f "$CF/inbox/liens.txt" ] || printf "# Un lien YouTube/TikTok/Twitch par ligne. Option : une plage, ex.\n# https://youtube.com/watch?v=XXXX 1:02:30-1:09:00\n" > "$CF/inbox/liens.txt"
+[ -f "$CF/inbox/split/liens.txt" ] || printf "# Liens YouTube pour le format split-screen (histoire en haut + satisfaisant en bas).\n# Un lien par ligne. Option : une plage, ex. https://youtube.com/watch?v=XXXX 12:30-20:00\n" > "$CF/inbox/split/liens.txt"
 
 step "Claude Code (choisit les moments et écrit les titres avec ton abo Pro)"
 if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
