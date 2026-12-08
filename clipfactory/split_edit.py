@@ -122,7 +122,14 @@ def render(spec_path, k4=False, fps_override=None):
     # ---------------- mots / sous-titres ----------------
     words = []
     tr = json.loads(Path(spec["transcript"]).read_text())
-    allw = [w for s in tr["segments"] for w in s.get("words", [])]
+    allw = []
+    for s in tr["segments"]:
+        for w in s.get("words", []):
+            core = w["w"].strip()
+            if allw and core and (not w["w"].startswith(" ") or all(not ch.isalnum() for ch in core)):
+                allw[-1] = dict(allw[-1], w=allw[-1]["w"] + core, e=w["e"])
+            else:
+                allw.append(dict(w))
     for si, (a, b) in enumerate(segs):
         for w in allw:
             mid = (w["s"] + w["e"]) / 2

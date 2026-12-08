@@ -2,7 +2,10 @@
   "_aide": "Réglages de la Clip Factory. Modifie, enregistre, c'est pris en compte au prochain passage.",
   "clips_par_video": 3,
   "clips_max_par_video": 6,
-  "duree_clip": [16, 30],
+  "duree_clip": [
+    16,
+    30
+  ],
   "whisper_model": "small",
   "langue": "auto",
   "langue_titres": "auto",
@@ -12,9 +15,26 @@
   "notifications": true,
   "hashtags_fr": "#pourtoi #viral #fyp",
   "hashtags_en": "#fyp #viral #shorts",
-  "duree_split": [20, 45],
+  "duree_split": [
+    25,
+    60
+  ],
   "scene_split": "auto",
-  "scenes_split": ["sable", "squishy", "balle"],
+  "scenes_split": [
+    "sable",
+    "squishy",
+    "balle"
+  ],
   "fps_split": 60,
-  "split_bas_masque": 0.0
+  "split_bas_masque": 0.0,
+  "publication": {
+    "active": false,
+    "buffer_api_key": "",
+    "chaines": "auto",
+    "mode": "file",
+    "note_min": 6,
+    "legende_extra": "",
+    "youtube_categorie": "24",
+    "youtube_visibilite": "public"
+  }
 }

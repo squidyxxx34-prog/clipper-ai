@@ -68,6 +68,23 @@ Réglages dans `config.json` : `duree_split` (20–45 s), `scene_split` (`auto` 
 .venv/bin/python clipfactory/satisfying.py preview sable apercu.mp4 10                # tester une scène
 ```
 
+## Publication auto TikTok + YouTube Shorts (Buffer)
+
+1. Sur buffer.com : connecte ton compte TikTok et ta chaîne YouTube (Channels → Connect ; plan gratuit = 3 chaînes).
+2. Settings → API → **New Key** (coche posts, assets:write et assets:read), copie la clé.
+3. `clip buffer TA_CLE` → la publication auto s'active et la liste des chaînes s'affiche (✅ = utilisée).
+
+Ensuite chaque clip noté ≥ `note_min` (6/10 par Claude) part dans la file : la vidéo est envoyée directement à
+Buffer (pas besoin de Drive), puis programmée sur TikTok + YouTube Shorts aux créneaux de ton planning Buffer
+(titre YouTube = le titre du clip, légende = celle écrite par Claude). Plan gratuit = 10 posts programmés : si la
+file Buffer est pleine, les clips attendent dans `a-poster/.publication.json` et partent tout seuls quand une
+place se libère. Notif à chaque programmation.
+
+Réglages (`config.json` → `publication`) : `mode` (`file` = créneaux Buffer, `direct` = tout de suite, `brouillon`
+= brouillons à valider dans l'appli Buffer), `note_min`, `legende_extra` (ex. `@fomo` exigé par une campagne),
+`chaines` (`auto` ou liste d'ids), `youtube_categorie`. Commandes : `clip chaines`, `clip poster CLIP.mp4`,
+`clip publication on|off|file`.
+
 ## À savoir
 
 - Les sons MyInstants ne sont pas vraiment libres de droits (risque de son coupé sur une plateforme).

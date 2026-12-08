@@ -47,6 +47,14 @@ EOF
     fi ;;
   maj|update)
     git -C "$ROOT" pull --ff-only && "$ROOT/install.sh" ;;
+  buffer)
+    "$PY" "$ROOT/clipfactory/autopost.py" cle "${2:?usage : clip buffer TA_CLE_API_BUFFER}" ;;
+  chaines)
+    "$PY" "$ROOT/clipfactory/autopost.py" chaines ;;
+  poster)
+    "$PY" "$ROOT/clipfactory/autopost.py" ajouter "${2:?usage : clip poster CLIP.mp4}" && "$PY" "$ROOT/clipfactory/autopost.py" publier ;;
+  publication)
+    "$PY" "$ROOT/clipfactory/autopost.py" "${2:-file}" ;;
   help|-h|--help)
     cat <<EOF
 clip <lien> [1:02:30-1:09:00] [--split]   clippe une vidéo en ligne (option : seulement cette plage)
@@ -57,6 +65,10 @@ clip status | logs              où ça en est
 clip stop | start               coupe / relance le mode automatique
 clip awake [off]                garde le Mac éveillé quand il est branché
 clip maj                        met à jour la factory
+clip buffer TA_CLE              active la publication auto TikTok + YouTube (clé API Buffer)
+clip chaines                    chaînes Buffer connectées
+clip poster CLIP.mp4            publie un clip à la main (légende = son .txt)
+clip publication on|off|file    active / coupe la publication auto, voir ce qui attend
 EOF
     ;;
   http*://*)

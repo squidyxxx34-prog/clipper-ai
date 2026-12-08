@@ -49,7 +49,7 @@ DEFAULT_CFG = {
     "notifications": True,
     "hashtags_fr": "#pourtoi #viral #fyp",
     "hashtags_en": "#fyp #viral #shorts",
-    "duree_split": [20, 45],
+    "duree_split": [25, 60],
     "scene_split": "auto",
     "scenes_split": ["sable", "squishy", "balle"],
     "fps_split": 60,
@@ -192,9 +192,23 @@ def transcribe(samples, cfg):
                                       condition_on_previous_text=False, language=lang)
     data = []
     for seg in segments:
-        words = [{"w": w.word, "s": round(w.start, 2), "e": round(w.end, 2)} for w in (seg.words or [])]
+        words = merge_tokens([{"w": w.word, "s": round(w.start, 2), "e": round(w.end, 2)} for w in (seg.words or [])])
         data.append({"s": round(seg.start, 2), "e": round(seg.end, 2), "t": seg.text.strip(), "words": words})
     return data, info.language
+
+
+def merge_tokens(words):
+    """Whisper coupe « l'affaire » en « l » + « 'affaire » : un jeton sans espace devant (ou de la
+    ponctuation seule) est recollé au mot d'avant, sinon les sous-titres affichent « L 'AFFAIRE » ou « ! »."""
+    out = []
+    for w in words:
+        raw = w["w"]
+        core = raw.strip()
+        if out and core and (not raw.startswith(" ") or all(not ch.isalnum() for ch in core)):
+            out[-1] = {"w": out[-1]["w"] + core, "s": out[-1]["s"], "e": w["e"]}
+        else:
+            out.append(dict(w))
+    return out
 
 
 def envelope_db(samples, hop=0.25):
@@ -308,6 +322,9 @@ def brain(cands, n, lang, cfg, name, work, mode=None):
                "Prefer anecdotes, hot takes and explanations with a clear setup and payoff (a surprising fact, a "
                "story with an ending, a contrarian opinion) that make sense without context. The header is a "
                "curiosity question or promise the clip answers (e.g. 'IS SPACEX JUST\\NA MEMECOIN?'). "
+               "Use start/end so the clip begins where the story begins (who/what is introduced, never "
+               "mid-story) and ends right after the punchline or the reveal, not on leftover reactions; "
+               "25 to 60 s is fine for a story. "
                if mode == "split" else "")
             + "strongest payoff wins (reveal, twist, genuine reaction, punchline, fail, clutch, shocking number). "
             "Skip anything that needs context to be understood or would score under 5/10.\n"
@@ -548,6 +565,25 @@ def build_split_spec(src, info, cand, pick, db, words, cfg, work, out_mp4, k, sc
     }
 
 
+# ------------------------------------------------------------------ publication (Buffer)
+def queue_post(out_mp4, pick, header):
+    try:
+        sys.path.insert(0, str(ENGINE))
+        import autopost
+        autopost.enqueue(out_mp4, pick.get("caption") or out_mp4.stem, header, pick.get("score"))
+    except Exception as e:
+        log(f"publication : {e}")
+
+
+def publish_pending():
+    try:
+        sys.path.insert(0, str(ENGINE))
+        import autopost
+        autopost.publish()
+    except Exception as e:
+        log(f"publication : {e}")
+
+
 # ------------------------------------------------------------------ job
 def process(src, cfg, forced=None, scene=None):
     src = Path(src).resolve()
@@ -587,6 +623,7 @@ def process(src, cfg, forced=None, scene=None):
                 out_mp4.with_suffix(".txt").write_text(
                     f"{pick.get('caption', '')}\n\nSource : {src.name} @ {cand['start']:.0f}s{score}\n")
                 made.append(out_mp4)
+                queue_post(out_mp4, pick, spec["header"])
                 continue
             mode, faces = detect_mode(src, cand["start"], cand["end"], info, forced, work)
             out_mp4 = OUT / f"{datetime.now():%Y%m%d-%H%M}_{slug(src.stem, 28)}_{k}.mp4"
@@ -605,6 +642,7 @@ def process(src, cfg, forced=None, scene=None):
             out_mp4.with_suffix(".txt").write_text(
                 f"{pick.get('caption', '')}\n\nSource : {src.name} @ {cand['start']:.0f}s{score}\n")
             made.append(out_mp4)
+            queue_post(out_mp4, pick, spec["header"])
         except Exception as e:
             log(f"clip {k} raté : {e}")
     log(f"✔ {len(made)} clip(s) en {(time.time() - t0) / 60:.1f} min -> {OUT}")
@@ -638,6 +676,7 @@ def run():
             log(f"✖ {f.name}\n{traceback.format_exc()}")
             shutil.move(str(f), str(DONE / "erreurs" / f.name))
             notify(cfg, "Clip Factory", f"Échec sur {f.name[:40]} (voir clip logs)")
+    publish_pending()
 
 
 if __name__ == "__main__":
@@ -648,5 +687,6 @@ if __name__ == "__main__":
         scene = sys.argv[sys.argv.index("--scene") + 1] if "--scene" in sys.argv else None
         ensure_deps()
         process(sys.argv[2], load_cfg(), forced, scene)
+        publish_pending()
     else:
         run()
