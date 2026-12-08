@@ -23,6 +23,7 @@ les moments et écrit les titres, sans API payante).
 |---|---|
 | Glisser une vidéo dans `~/Movies/ClipFactory/inbox` | clips plein écran 9:16 qui suivent les visages |
 | Glisser une session de jeu dans `inbox/gameplay` | jeu entier sur fond flou, titre en haut, sous-titres en bas |
+| Glisser une vidéo horizontale dans `inbox/split` | **split-screen** : l'histoire en haut, contenu satisfaisant en bas, sous-titres sur la jointure |
 | Coller des liens dans `inbox/liens.txt` (option : `1:02:30-1:09:00` après le lien) | téléchargement + clips |
 | `clip https://youtube.com/watch?v=...` | pareil, tout de suite |
 
@@ -43,6 +44,29 @@ Réglages : `~/Movies/ClipFactory/config.json` (nombre de clips, durée, langue 
    automatique + titres de secours.
 4. Détection de visages (YuNet) → recadrage qui suit la personne, ou mise en page gameplay.
 5. Rendu `clipfactory/viral_edit.py` (moteur du skill viral-clip-edit, édition Mac).
+
+## Split-screen « histoire + satisfaisant »
+
+Le format qui captive : en haut une anecdote / un hot take / une interview (recadré plein cadre sur le visage),
+en bas une scène satisfaisante **générée en code** (`clipfactory/satisfying.py`) — donc 100 % originale, zéro
+reupload, aucun risque de « contenu non original » ni de son coupé :
+
+- `sable` : bloc de sable cinétique multicolore tranché au couteau, les tranches basculent et s'empilent (son ASMR crunchy)
+- `squishy` : gelée kawaii écrasée par une presse hydraulique, elle éclate toutes les 4 pressions (squelch, pop, boing)
+- `balle` : balle qui rebondit en musique dans des anneaux néon et s'en échappe un par un (notes, verre brisé)
+
+Claude choisit les moments « histoire » (setup → chute compréhensible sans contexte), écrit le titre-question,
+les silences sont coupés (jump cuts), mots clés en vert, emoji + boom + punch-in sur la chute, -14 LUFS, 60 fps.
+Réglages dans `config.json` : `duree_split` (20–45 s), `scene_split` (`auto` = alterne les 3), `fps_split`,
+`split_bas_masque` (ex. `0.2` pour sortir du cadre des sous-titres incrustés en bas de la source).
+
+À la main : `clip video.mp4 --split`, ou une spec JSON (exemple dans `examples/split_spacex.json`) :
+
+```bash
+.venv/bin/python clipfactory/split_edit.py render examples/split_spacex.json          # 1080x1920
+.venv/bin/python clipfactory/split_edit.py render examples/split_spacex.json --4k60   # 2160x3840 @ 60 fps
+.venv/bin/python clipfactory/satisfying.py preview sable apercu.mp4 10                # tester une scène
+```
 
 ## À savoir
 

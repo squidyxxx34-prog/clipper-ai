@@ -8,7 +8,7 @@ LOG="$CF/.logs/factory.log"
 LABEL="com.cashmachine.clipfactory"
 AWAKE="com.cashmachine.awake"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
-mkdir -p "$CF/.logs" "$CF/inbox/gameplay"
+mkdir -p "$CF/.logs" "$CF/inbox/gameplay" "$CF/inbox/split"
 
 run_now() { caffeinate -i "$PY" "$ROOT/clipfactory/factory.py" run 2>&1 | grep --line-buffered -v -i warning | tee -a "$LOG"; }
 
@@ -49,8 +49,9 @@ EOF
     git -C "$ROOT" pull --ff-only && "$ROOT/install.sh" ;;
   help|-h|--help)
     cat <<EOF
-clip <lien> [1:02:30-1:09:00]   clippe une vidéo en ligne (option : seulement cette plage)
-clip <fichier> [--gameplay]     clippe un fichier (--gameplay = jeu entier sur fond flou)
+clip <lien> [1:02:30-1:09:00] [--split]   clippe une vidéo en ligne (option : seulement cette plage)
+clip <fichier> [--gameplay|--split]       clippe un fichier (--gameplay = jeu entier sur fond flou,
+                                          --split = histoire en haut + contenu satisfaisant en bas)
 clip ouvrir                     ouvre le dossier des clips à poster
 clip status | logs              où ça en est
 clip stop | start               coupe / relance le mode automatique
@@ -59,11 +60,13 @@ clip maj                        met à jour la factory
 EOF
     ;;
   http*://*)
-    echo "$1 ${2:-}" >> "$CF/inbox/liens.txt"
+    LST="$CF/inbox/liens.txt"; SEC=""
+    for a in "${@:2}"; do case "$a" in --split) LST="$CF/inbox/split/liens.txt" ;; --gameplay) LST="$CF/inbox/gameplay/liens.txt" ;; *) SEC="$a" ;; esac; done
+    echo "$1 $SEC" >> "$LST"
     echo "Ajouté. Je lance…"; run_now ;;
   *)
     if [ -f "$1" ]; then
-      DEST="$CF/inbox"; [ "${2:-}" = "--gameplay" ] && DEST="$CF/inbox/gameplay"
+      DEST="$CF/inbox"; [ "${2:-}" = "--gameplay" ] && DEST="$CF/inbox/gameplay"; [ "${2:-}" = "--split" ] && DEST="$CF/inbox/split"
       cp -c "$1" "$DEST/" 2>/dev/null || cp "$1" "$DEST/"
       touch -t "$(date -v-2M +%Y%m%d%H%M)" "$DEST/$(basename "$1")"
       echo "Ajouté. Je lance…"; run_now
