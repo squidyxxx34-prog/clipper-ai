@@ -306,6 +306,20 @@ def claude_bin():
     return None
 
 
+def parse_picks(text):
+    """JSON de Claude, tolérant : il écrit parfois « \\N » avec un seul antislash (échappement invalide)."""
+    i = text.find("[")
+    if i < 0:
+        return None
+    s = re.sub(r"\\(.)", lambda m: m.group(0) if m.group(1) in '"\\/bfnrtu' else "\\\\" + m.group(1),
+               text[i:], flags=re.S)
+    try:
+        obj, _ = json.JSONDecoder().raw_decode(s)
+    except ValueError:
+        return None
+    return obj if isinstance(obj, list) else None
+
+
 def brain(cands, n, lang, cfg, name, work, mode=None):
     hl = cfg.get("langue_titres", "auto")
     hl = lang if hl == "auto" else hl
@@ -344,9 +358,9 @@ def brain(cands, n, lang, cfg, name, work, mode=None):
             r = subprocess.run([cl, "-p", "--output-format", "text"], input=prompt, capture_output=True,
                                text=True, timeout=300, cwd=str(work))
             (work / "brain_answer.txt").write_text(r.stdout + "\n--- stderr ---\n" + r.stderr)
-            m = re.search(r"\[.*\]", r.stdout, re.S)
-            if m:
-                picks = [p for p in json.loads(m.group(0)) if isinstance(p, dict) and "id" in p]
+            parsed = parse_picks(r.stdout)
+            if parsed:
+                picks = [p for p in parsed if isinstance(p, dict) and "id" in p]
                 ids = {c["id"] for c in cands}
                 picks = [p for p in picks if p["id"] in ids][:n]
                 log(f"Claude a choisi {[(p['id'], p.get('score')) for p in picks]}")
@@ -594,7 +608,16 @@ def process(src, cfg, forced=None, scene=None):
     info = probe(src)
     log(f"▶ {src.name} ({info['w']}x{info['h']}, {info['dur'] / 60:.1f} min)")
     samples = load_audio(src, info)
-    segs, lang = transcribe(samples, cfg)
+    ckey = f"{slug(src.stem, 60)}_{src.stat().st_size}_{cfg['whisper_model']}_{cfg.get('langue', 'auto')}"
+    cache = WORK / "cache" / f"{ckey}.json"
+    if cache.exists():
+        c = json.loads(cache.read_text())
+        segs, lang = c["segments"], c["lang"]
+        log("transcription déjà faite (cache)")
+    else:
+        segs, lang = transcribe(samples, cfg)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps({"segments": segs, "lang": lang}, ensure_ascii=False))
     lang = (lang or "en")[:2]
     (work / "transcript.json").write_text(json.dumps({"duration": info["dur"], "segments": segs},
                                                      ensure_ascii=False))
